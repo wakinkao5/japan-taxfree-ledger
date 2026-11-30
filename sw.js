@@ -1,6 +1,6 @@
 const scope = self.registration.scope;
-const name = 'japan-taxfree-ledger-' + scope + '-2.5';
-const assets = ['./','./style.css?v=2.3','./app.js?v=2.5','./model.js?v=2.3','./storage.js?v=2.4','./budget.js?v=2.3','./travel-banner-v21.webp','./app.webmanifest','./icon-192.png','./icon-512.png'];
+const name = 'japan-taxfree-ledger-' + scope + '-3.0';
+const assets = ['./','./style.css?v=2.3','./app.js?v=3.0','./model.js?v=3.0','./storage.js?v=3.0','./budget.js?v=3.0','./travel-banner-v21.webp','./app.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(name);
   await cache.addAll(assets.map(asset => new Request(new URL(asset, scope), {cache:'reload'})));
@@ -27,3 +27,4 @@ self.addEventListener('fetch', event => {
     event.respondWith((async () => (await (await caches.open(name)).match(request)) || fetch(request))());
   }
 });
+

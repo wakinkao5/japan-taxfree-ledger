@@ -1,19 +1,23 @@
-import {feeAmount,threshold} from './model.js?v=2.3';
+import {feeAmount,threshold,baseCurrency,recordCurrency,baseAmount} from './model.js?v=3.0';
 
 export function summary(trip,records,date='9999-12-31'){
-  let cash=0,card=0,misc=0,received=0,cashRefund=0,estimate=0,flows=0;
+  let cash=0,walletCash=0,card=0,misc=0,received=0,cashRefund=0,estimate=0,flows=0;
   for(const r of records){
     if(r.tripId!==trip.id)continue;
     if(r.date<=date){
-      if(r.payment==='現金')cash+=r.total;else card+=r.total;
-      if(r.reconciliation)misc+=r.total;
+      if(r.payment==='現金'){
+        cash+=baseAmount(r);
+        if(recordCurrency(r)===baseCurrency(trip))walletCash+=r.total;
+      }else card+=baseAmount(r);
+      if(r.reconciliation)misc+=baseAmount(r);
       if(r.status==='預計退稅' && r.fee!=null && threshold(r,records)>=5000)estimate+=Math.max(0,r.tax-feeAmount(r));
     }
     if(r.status==='已退稅' && (r.receivedDate||r.date)<=date){
       received+=r.actual;
-      if(r.method==='現金')cashRefund+=r.actual;
+      if(r.method==='現金' && baseCurrency(trip)==='JPY')cashRefund+=r.actual;
     }
   }
   for(const movement of trip.movements||[])if(movement.date<=date)flows+=movement.amount;
-  return {cash,card,misc,spent:cash+card,received,estimate,wallet:(trip.opening??0)+flows+cashRefund-cash};
+  return {cash,card,misc,spent:cash+card,received,estimate,wallet:(trip.opening??0)+flows+cashRefund-walletCash};
 }
+

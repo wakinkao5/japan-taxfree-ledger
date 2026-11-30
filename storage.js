@@ -1,9 +1,9 @@
-import {summary} from './budget.js?v=2.3';
-import {initial,legacyTrip,validTripLock} from './model.js?v=2.3';
+import {summary} from './budget.js?v=3.0';
+import {initial,legacyTrip,validTripLock,baseCurrency,recordCurrency,baseAmount} from './model.js?v=3.0';
 
 export function openDB() {
   return new Promise((resolve,reject)=>{
-    const req=indexedDB.open('japan-taxfree-ledger-v1',5);
+    const req=indexedDB.open('japan-taxfree-ledger-v1',6);
     req.onblocked=()=>reject(Error('請關閉其他開著舊版帳本的分頁，再重新整理。'));
     req.onerror=()=>reject(req.error);
     req.onupgradeneeded=event=>{
@@ -102,6 +102,8 @@ export function writeBook(db,updated,change) {
         if(!read.result || read.result.archived){tx.abort();return;}
         if(change.record){
           const r=change.record,ids=withIds(read.result).memberIds;
+          const sameCurrency=recordCurrency(r)===baseCurrency(read.result);
+          if(sameCurrency?(r.baseFx??1)!==1:r.baseFx===undefined || !Number.isSafeInteger(baseAmount(r))){tx.abort();return;}
           const members=r.mode?{payerId:ids[r.payer],receiverId:ids[r.receiver],sharesById:Object.fromEntries(r.shares.map((n,i)=>[ids[i],n]))}:{};
           records.put({...r,...members},r.id);
         }
@@ -133,7 +135,7 @@ export function updateCash(db,id,date,amount,kind,rate){
         if(diff<0||checks.some(c=>c.date===date&&c.amount===amount&&c.diff===diff))return;
 
         const recordId=crypto.randomUUID();
-        if(diff>0)records.add({id:recordId,tripId:id,date,store:'雜項支出',note:'每日現金核對差額',branch:'',category:'其他',payment:'現金',food:false,input:'total',total:diff,net:diff,tax:0,photo:null,rate,status:'不適用',method:'',agency:'',fee:null,basis:'tax',actual:null,reconciliation:true},recordId);
+        if(diff>0)records.add({id:recordId,tripId:id,date,entryCurrency:baseCurrency(trip),input:'total',store:'雜項支出',note:'每日現金核對差額',branch:'',category:'其他',payment:'現金',food:false,total:diff,net:diff,tax:0,photo:null,rate,status:'不適用',method:'',agency:'',fee:null,basis:'tax',actual:null,reconciliation:true},recordId);
         trips.put({...trip,checks:[...checks,{date,amount,diff,recordId:diff?recordId:null}]});
       }else{
         const sign=['現金調整減少','其他現金移出'].includes(kind)?-1:1;
@@ -180,3 +182,4 @@ export function deleteTrip(db,id){
     };
   });
 }
+

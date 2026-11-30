@@ -1,17 +1,29 @@
 export const categories = ['機票','住宿','交通','餐飲','購物','景點門票','旅遊保險','網路通訊','其他'];
 const oldCategories = ['藥妝','服飾'];
 export const categoryOf = r => r.food && r.taxRequested===undefined ? '餐飲' : oldCategories.includes(r.category) ? '購物' : r.category;
-export const refundRequested = r => r.taxRequested ?? (!r.food && r.status!==statuses[3]);
-export const currencies = ['JPY','TWD','USD','EUR','KRW','HKD'];
+export const refundRequested = r => japanPurchase(r) && (r.taxRequested ?? (!r.food && r.status!==statuses[3]));
+export const currencies = ['JPY','TWD','USD','EUR','KRW','HKD','CNY'];
+export const baseCurrency = trip => trip.baseCurrency??'JPY';
+export const recordCurrency = record => record.entryCurrency??'JPY';
+export const japanPurchase = record => recordCurrency(record)==='JPY' && record.japanPurchase!==false;
+export const moneyUnits = currency => ['USD','EUR','HKD','CNY'].includes(currency)?100:1;
+export const baseAmount = (record, amount=record.total) => Math.round(amount*(record.baseFx??1));
 export function conversion(trip) {
   const currency=trip.currency??'JPY';
-  return currency==='JPY'?1:currency==='TWD'?trip.fixedRate:trip.foreignRate;
+  return currency===baseCurrency(trip)?1:currency==='TWD'?trip.fixedRate:trip.foreignRate;
 }
-export function roundShare(amount,hundreds=false){
-  const units=amount/(hundreds?100:1);
-  const integer=Math.round(units);
-  const stable=Math.abs(units-integer)<=Number.EPSILON*Math.max(1,Math.abs(units))*4?integer:units;
-  return hundreds?Math.ceil(stable)*100:Math.round(stable);
+export function settlementRate(trip,record) {
+  const currency=trip.currency??'JPY';
+  if(currency===recordCurrency(record))return 1/moneyUnits(currency);
+  const fx=conversion(trip);
+  return fx>0?(record.baseFx??1)*fx/moneyUnits(baseCurrency(trip)):NaN;
+}
+export function roundShare(amount,hundreds=false,minorUnits=1){
+  const step=hundreds?100:1/minorUnits;
+  const units=amount/step;
+  const boundary=hundreds?Math.round(units):Math.round(units*2)/2;
+  const stable=Math.abs(units-boundary)<=Number.EPSILON*Math.max(1,Math.abs(units))*4?boundary:units;
+  return hundreds?Math.ceil(stable)*100:Math.round(stable)/minorUnits;
 }
 
 export const methods = ['現金','信用卡'];
@@ -44,27 +56,29 @@ export function refundShares(amount, original) {
   order.slice(0,amount-sum(parts)).forEach(i=>parts[i]++);
   return parts;
 }
-export function settlement(records, count, rate=1) {
+export function settlement(records, count, rate=1, minorUnits=1) {
   const zeros=()=>Array(count).fill(0);
   const balances=zeros(),paid=zeros(),due=zeros(),advances=zeros(),transfers=[];
+  const toRate=typeof rate==='function'?rate:()=>rate;
   for(const record of records){
+    const fx=toRate(record);
     const refund=record.include && record.status===statuses[2]?record.actual:0;
-    const parts=settlementParts(record,rate);
-    const refunded=roundShare(refund*rate);
-    const own=parts[record.payer].original;
+    const parts=settlementParts(record,fx,minorUnits);
+    const refunded=Math.round(refund*fx*minorUnits);
+    const own=(parts[record.payer]?.original??0)*minorUnits;
     for(let i=0;i<count;i++){
       const part=parts[i];
       if(i===record.payer){
-        paid[i]+=roundShare(record.total*rate);
-        advances[i]+=roundShare((record.total-record.shares[i])*rate);
-        balances[i]+=sum(parts.filter((_,index)=>index!==i).map(p=>p.amount));
-      }else if(part)balances[i]-=part.amount;
+        paid[i]+=Math.round(record.total*fx*minorUnits);
+        advances[i]+=Math.round((record.total-(record.shares[i]??0))*fx*minorUnits);
+        balances[i]+=sum(parts.filter((_,index)=>index!==i).map(p=>Math.round(p.amount*minorUnits)));
+      }else if(part)balances[i]-=Math.round(part.amount*minorUnits);
       if(i===record.receiver && i!==record.payer){
         paid[i]-=refunded;
         balances[i]-=refunded;
         balances[record.payer]+=refunded;
       }else if(i===record.receiver)paid[i]-=refunded;
-      due[i]+=i===record.payer?own:part?.amount??0;
+      due[i]+=i===record.payer?own:Math.round((part?.amount??0)*minorUnits);
     }
   }
   const net=[...balances];
@@ -77,17 +91,17 @@ export function settlement(records, count, rate=1) {
       balances[to]-=amount;
     }
   });
-  return {paid,due,advances,transfers,net};
+  return {paid:paid.map(n=>n/minorUnits),due:due.map(n=>n/minorUnits),advances:advances.map(n=>n/minorUnits),transfers:transfers.map(t=>({...t,amount:t.amount/minorUnits})),net:net.map(n=>n/minorUnits)};
 }
 
-export function settlementParts(record,rate){
+export function settlementParts(record,rate,minorUnits=1){
   const refund=record.include && record.status===statuses[2]?record.actual:0;
-  const back=refundShares(refund,record.shares);
+  const back=refund?refundShares(refund,record.shares):record.shares.map(()=>0);
   return record.shares.map((share,i)=>{
     const participating=record.members?.[i] && record.splitCount;
     const raw=participating?(record.total-refund)/record.splitCount:(share-back[i]);
     const original=raw*rate;
-    const amount=roundShare(original, Boolean(record.roundHundred));
+    const amount=roundShare(original, Boolean(record.roundHundred),minorUnits);
     return {original,amount,difference:amount-original};
   });
 }
@@ -109,6 +123,10 @@ export function validRecord(r, count) {
   if(r.taxRequested!==undefined && typeof r.taxRequested!=='boolean')return false;
   if(r.roundHundred!==undefined && typeof r.roundHundred!=='boolean')return false;
   if(r.splitCount!==undefined && (!Number.isSafeInteger(r.splitCount) || r.splitCount<2 || r.splitCount!==r.members?.filter(Boolean).length))return false;
+  if(r.entryCurrency!==undefined && !currencies.includes(r.entryCurrency))return false;
+  if(r.japanPurchase!==undefined && typeof r.japanPurchase!=='boolean')return false;
+  if(r.baseFx!==undefined && (!Number.isFinite(r.baseFx) || r.baseFx<=0 || !Number.isSafeInteger(baseAmount(r))))return false;
+  if(!japanPurchase(r) && (r.status!==statuses[3] || r.taxRequested || r.input==='auto'))return false;
   const shared = r.mode !== undefined;
   if (shared) {
     if (!modes.includes(r.mode) || !person(r.payer) || !person(r.receiver) || !Array.isArray(r.shares) || r.shares.length>count || r.shares.length===0 || !r.shares.every(yen) || sum(r.shares)!==(r.mode===modes[0]?0:r.total)) return false;
@@ -133,8 +151,8 @@ export function legacyTrip(data) {
 export function validTrip(t) {
   return t && nameOK(t.id) && nameOK(t.title) && [t.start,t.end].every(d=>d==='' || isoDate(d)) &&
     (t.lock===undefined || validTripLock(t.lock)) && typeof t.split==='boolean' && typeof t.archived==='boolean' &&
-    (t.currency===undefined || currencies.includes(t.currency)) &&
-    [t.fixedRate,t.foreignRate].every(rate=>rate==null||rateOK(rate)) &&
+    (t.currency===undefined || currencies.includes(t.currency)) && currencies.includes(baseCurrency(t)) &&
+    (t.fixedRate==null||rateOK(t.fixedRate)) && (t.foreignRate==null||(Number.isFinite(t.foreignRate)&&t.foreignRate>0&&t.foreignRate<=1000000)) &&
     (t.categoryBudgets===undefined || Object.entries(t.categoryBudgets).every(([category,amount])=>categories.includes(category)&&yen(amount))) &&
     [t.budget,t.opening].every(v=>v==null||yen(v)) && (t.cashRate==null||rateOK(t.cashRate)) &&
     (t.memberIds===undefined||(Array.isArray(t.memberIds)&&t.memberIds.length===t.names.length&&t.memberIds.every(nameOK)&&unique(t.memberIds))) &&
@@ -147,7 +165,8 @@ export function validBook(book) {
   return book && Array.isArray(book.trips) && book.trips.every(validTrip) && unique(book.trips.map(t=>t.id)) &&
     (book.trips.length ? book.trips.some(t=>t.id===book.active) : book.active===null) &&
     Array.isArray(book.records) && unique(book.records.map(r=>r.id)) &&
-    book.records.every(r=>{const trip=book.trips.find(t=>t.id===r.tripId);return trip && validRecord(r,trip.names.length);}) &&
+    book.records.every(r=>{const trip=book.trips.find(t=>t.id===r.tripId);return trip && validRecord(r,trip.names.length) &&
+      (recordCurrency(r)===baseCurrency(trip)?(r.baseFx??1)===1:r.baseFx!==undefined);}) &&
     validState({...book,names:[],records:[]});
 }
 export function threshold(record, records) {
@@ -168,3 +187,4 @@ export function travelerCount(trip) {
 export function validTripLock(lock) {
   return Boolean(lock && [lock.pin,lock.recovery].every(digest=>typeof digest==='string' && /^[a-f0-9]{64}$/.test(digest)));
 }
+
