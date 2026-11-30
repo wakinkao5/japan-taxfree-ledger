@@ -69,7 +69,7 @@ export function writeBook(db,updated,change) {
       const req=trips.get(change.trip.id);
       req.onsuccess=()=>{
         const old=req.result;
-        if(old?.archived || change.trip.archived){tx.abort();return;}
+        if((!old && !change.createTrip) || old?.archived || change.trip.archived){tx.abort();return;}
         trips.put(withIds({...change.trip,lock:old?.lock,categoryBudgets:old?.categoryBudgets,movements:old?.movements??[],checks:old?.checks??[]}));
       };
     }
@@ -85,7 +85,16 @@ export function writeBook(db,updated,change) {
         trips.put({...trip,categoryBudgets});
       };
     }
-    if(change.active)settings.put(change.active,'active');
+    if(change.active){
+      if(change.createTrip)settings.put(change.active,'active');
+      else {
+        const req=trips.get(change.active);
+        req.onsuccess=()=>{
+          if(!req.result){tx.abort();return;}
+          settings.put(change.active,'active');
+        };
+      }
+    }
     if(change.record || change.remove){
       const tripId=change.record?.tripId??updated.trip?.id;
       const read=trips.get(tripId);
@@ -145,6 +154,29 @@ export function transitionTrip(db,id,action,proof,newLock){
       if(trip.lock && !closing && proof!==trip.lock[expected]){tx.abort();return;}
       if((!trip.lock || action==='recover') && !validTripLock(newLock)){tx.abort();return;}
       trips.put({...trip,archived:closing,lock:newLock??trip.lock});
+    };
+  });
+}
+
+export function deleteTrip(db,id){
+  return access(db,'readwrite',({trips,records,settings},tx)=>{
+    const list=trips.getAll();
+    const active=settings.get('active');
+    active.onsuccess=()=>{
+      const trip=list.result.find(t=>t.id===id);
+      if(!trip || trip.archived){tx.abort();return;}
+      const remaining=list.result.filter(t=>t.id!==id);
+      if(!remaining.some(t=>t.id===active.result)){
+        settings.put((remaining.find(t=>!t.archived)??remaining[0])?.id??null,'active');
+      }
+      const rows=records.index('tripId').openKeyCursor(id);
+      rows.onsuccess=()=>{
+        const cursor=rows.result;
+        if(!cursor)return;
+        records.delete(cursor.primaryKey);
+        cursor.continue();
+      };
+      trips.delete(id);
     };
   });
 }

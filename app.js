@@ -1,5 +1,5 @@
 import {summary} from "./budget.js?v=2.3";
-import {priorBackup,updateCash,openDB,readBook,scopeBook,writeBook,transitionTrip} from './storage.js?v=2.3';
+import {priorBackup,updateCash,openDB,readBook,scopeBook,writeBook,transitionTrip,deleteTrip} from './storage.js?v=2.4';
 import {categories,methods,statuses,modes,initial,yen,rateOK,sum,even,refundShares,settlement,settlementParts,categoryOf,refundRequested,currencies,conversion,roundShare,validRecord,validState,validBook,validTrip,travelerCount,legacyTrip,threshold,feeAmount} from './model.js?v=2.3';
 
 const $ = (s, root=document) => root.querySelector(s);
@@ -116,7 +116,7 @@ function tripsView() {
     <div><small>${t.id===state.trip?.id?'目前旅程 · ':''}${travelerCount(t)>1?'同行 '+travelerCount(t)+' 人':'獨旅'}</small>
     <h3>${esc(t.title)}</h3><span class="muted">${t.start||t.end?'日期備註 '+esc(t.start||'未填')+' ～ '+esc(t.end||'未填'):''}</span></div>
     <div class="actions">${button(archived?'查閱':'進入','switch:'+esc(t.id))}
-    ${archived?button('重新啟用','reopen:'+esc(t.id)):button('編輯','trip-edit:'+esc(t.id))+button('結案','close:'+esc(t.id))}</div></article>`).join('');
+    ${archived?button('重新啟用','reopen:'+esc(t.id)):button('編輯','trip-edit:'+esc(t.id))+button('結案','close:'+esc(t.id))+button('刪除','trip-delete:'+esc(t.id),'danger')}</div></article>`).join('');
   app.innerHTML=`<div class="row"><h1>我的旅程</h1>${button('＋ 新增旅程','trip-new','primary')}</div>
     <h2 class="trip-group">進行中</h2>${group(false)||empty('目前沒有進行中的旅程。')}
     <h2 class="trip-group">已結案</h2>${group(true)||'<p class="muted">目前沒有已結案的旅程。</p>'}`;
@@ -171,7 +171,7 @@ function tripEditor(id) {
       split,archived:t?.archived??false,names:members.map((m,i)=>m.name.trim()||'旅伴 '+(i+1)),retired:members.map(m=>m.retired)};
     if(!validTrip(trip)){setError(f,'請檢查名稱、人數及選填資料。');return;}
     pending=true;
-    try {await commit(state,{trip,active:trip.id});go('overview');toast('已儲存旅程');}
+    try {await commit(state,{trip,createTrip:!t,active:trip.id});go('overview');toast('已儲存旅程');}
     catch {setError(f,'儲存失敗，請重試。');}
     finally {pending=false;}
   };
@@ -676,6 +676,19 @@ async function action(raw) {
     case 'prior':await exportBackup(true);break;
     case 'trip-new':page='trips';tripEditor();break;
     case 'trip-edit':if(trip && !trip.archived){page='trips';tripEditor(id);}break;
+    case 'trip-delete':
+      if(!trip || trip.archived)break;
+      if(!confirm(`永久刪除「${trip.title}」？這會一併刪除該旅程的帳目、照片、退稅及分攤資料，且無法復原。`))break;
+      pending=true;
+      try {
+        await deleteTrip(database,id);
+        if(state.trip?.id===id)selectedTrip=null;
+        state=await readState();
+        go('trips');
+        toast('已刪除旅程');
+      } catch {toast('無法刪除旅程，請重新開啟帳本後再試。');}
+      finally {pending=false;}
+      break;
     case 'trip-cancel':go('trips');break;
     case 'switch':await commit(state,{active:id});go('overview');break;
     case 'close':if(trip && !trip.archived)tripLockForm(trip,'close');break;
