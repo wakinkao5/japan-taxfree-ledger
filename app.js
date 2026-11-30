@@ -116,7 +116,7 @@ function tripsView() {
     <div><small>${t.id===state.trip?.id?'目前旅程 · ':''}${travelerCount(t)>1?'同行 '+travelerCount(t)+' 人':'獨旅'}</small>
     <h3>${esc(t.title)}</h3><span class="muted">${t.start||t.end?'日期備註 '+esc(t.start||'未填')+' ～ '+esc(t.end||'未填'):''}</span></div>
     <div class="actions">${button(archived?'查閱':'進入','switch:'+esc(t.id))}
-    ${archived?button('重新啟用','reopen:'+esc(t.id)):button('編輯','trip-edit:'+esc(t.id))+button('結案','close:'+esc(t.id))+button('刪除','trip-delete:'+esc(t.id),'danger')}</div></article>`).join('');
+    ${archived?button('重新啟用','reopen:'+esc(t.id)):button('編輯','trip-edit:'+esc(t.id))+button('結案','close:'+esc(t.id))}</div></article>`).join('');
   app.innerHTML=`<div class="row"><h1>我的旅程</h1>${button('＋ 新增旅程','trip-new','primary')}</div>
     <h2 class="trip-group">進行中</h2>${group(false)||empty('目前沒有進行中的旅程。')}
     <h2 class="trip-group">已結案</h2>${group(true)||'<p class="muted">目前沒有已結案的旅程。</p>'}`;
@@ -135,7 +135,8 @@ function tripEditor(id) {
     <details class="full"><summary>日期備註與預算（選填）</summary><div class="grid">
     ${label('出發日期',input('start',t?.start,'type="date"'))}${label('回國日期',input('end',t?.end,'type="date"'))}
     ${label('旅程總預算（日圓）',input('budget',t?.budget,number))}${label('初始日圓現金',input('opening',t?.opening,number))}</div></details>
-    ${errorBox}<div class="full actions"><button class="primary" type="submit">${t?'儲存旅程':'建立並啟用'}</button>${button('取消','trip-cancel')}</div></form>`;
+    ${errorBox}<div class="full actions"><button class="primary" type="submit">${t?'儲存旅程':'建立並啟用'}</button>${button('取消','trip-cancel')}</div></form>
+    ${t?`<details class="card"><summary>管理旅程</summary>${button('永久刪除旅程','trip-delete:'+esc(t.id),'danger')}</details>`:''}`;
   const f=$('#trip-form'), count=field(f,'count'), party=$('#party-fields');
   const active=()=>members.filter(m=>!m.retired);
   function draw() {
@@ -175,6 +176,35 @@ function tripEditor(id) {
     catch {setError(f,'儲存失敗，請重試。');}
     finally {pending=false;}
   };
+}
+
+function tripDeleteForm(trip){
+  app.innerHTML=`<h1>永久刪除旅程</h1><form id="trip-delete-form" class="card">
+    <p>將永久刪除「${esc(trip.title)}」及其帳目、照片、退稅和分攤資料。刪除後無法復原。</p>
+    ${label('請輸入完整旅程名稱以確認',input('tripName','','required autocomplete="off"'))}
+    ${errorBox}<div class="actions">
+    ${button('取消','trip-edit:'+esc(trip.id))}
+    <button type="submit" class="danger" disabled>永久刪除</button></div></form>`;
+  const form=$('#trip-delete-form'), name=field(form,'tripName'), submit=$('button[type="submit"]',form);
+  name.oninput=()=>{submit.disabled=name.value!==trip.title;};
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(pending || name.value!==trip.title)return;
+    pending=true;
+    submit.disabled=true;
+    try {
+      await deleteTrip(database,trip.id);
+      if(state.trip?.id===trip.id)selectedTrip=null;
+      state=await readState();
+      go('trips');
+      toast('已刪除旅程');
+    } catch {setError(form,'無法刪除旅程，請重新開啟帳本後再試。');}
+    finally {
+      pending=false;
+      submit.disabled=name.value!==trip.title;
+    }
+  };
+  scrollTo(0,0);
 }
 
 function recoveryCode(){
@@ -676,19 +706,7 @@ async function action(raw) {
     case 'prior':await exportBackup(true);break;
     case 'trip-new':page='trips';tripEditor();break;
     case 'trip-edit':if(trip && !trip.archived){page='trips';tripEditor(id);}break;
-    case 'trip-delete':
-      if(!trip || trip.archived)break;
-      if(!confirm(`永久刪除「${trip.title}」？這會一併刪除該旅程的帳目、照片、退稅及分攤資料，且無法復原。`))break;
-      pending=true;
-      try {
-        await deleteTrip(database,id);
-        if(state.trip?.id===id)selectedTrip=null;
-        state=await readState();
-        go('trips');
-        toast('已刪除旅程');
-      } catch {toast('無法刪除旅程，請重新開啟帳本後再試。');}
-      finally {pending=false;}
-      break;
+    case 'trip-delete':if(trip && !trip.archived)tripDeleteForm(trip);break;
     case 'trip-cancel':go('trips');break;
     case 'switch':await commit(state,{active:id});go('overview');break;
     case 'close':if(trip && !trip.archived)tripLockForm(trip,'close');break;
