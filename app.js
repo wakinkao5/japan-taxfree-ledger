@@ -1,6 +1,6 @@
-import {summary} from "./budget.js?v=3.4";
-import {priorBackup,updateCash,openDB,readBook,scopeBook,writeBook,transitionTrip,deleteTrip} from './storage.js?v=3.4';
-import {categories,methods,statuses,modes,initial,yen,rateOK,sum,even,refundShares,settlement,settlementParts,categoryOf,refundRequested,currencies,roundShare,validRecord,validState,validBook,validTrip,travelerCount,legacyTrip,threshold,feeAmount,baseCurrency,recordCurrency,japanPurchase,moneyUnits,baseAmount,settlementRate,calculateEntryAmounts,entryTaxDefaults,budgetCategories,budgetCategoryOf,canRequestEntryRefund,groupedBudgets,budgetActuals,expenseSubtotal,projectEntryRates} from './model.js?v=3.4';
+import {summary} from "./budget.js?v=3.5";
+import {priorBackup,updateCash,openDB,readBook,scopeBook,writeBook,transitionTrip,deleteTrip} from './storage.js?v=3.5';
+import {categories,methods,statuses,modes,initial,yen,rateOK,sum,even,refundShares,settlement,settlementParts,categoryOf,refundRequested,currencies,roundShare,validRecord,validState,validBook,validTrip,travelerCount,legacyTrip,threshold,feeAmount,baseCurrency,recordCurrency,japanPurchase,moneyUnits,baseAmount,settlementRate,calculateEntryAmounts,entryTaxDefaults,budgetCategories,budgetCategoryOf,canRequestEntryRefund,groupedBudgets,budgetActuals,expenseSubtotal,projectEntryRates} from './model.js?v=3.5';
 
 const $ = (s, root=document) => root.querySelector(s);
 const app = $('#app');
@@ -872,18 +872,32 @@ try {
 }
 
 function categoryBudgetTable(trip,records){
-  const currency=baseCurrency(trip), display=n=>formatMinor(n,currency);
+  const currency=baseCurrency(trip);
+  const display=n=>major(n,currency).toLocaleString('zh-TW',{maximumFractionDigits:moneyUnits(currency)===100?2:0});
   const actual=budgetActuals(records), budgets=groupedBudgets(trip.categoryBudgets);
+  const totalBudget=sum(Object.values(budgets)), totalSpent=sum(Object.values(actual));
+  const hasBudget=Object.keys(budgets).length>0;
+  const unbudgeted=budgetCategories.some(c=>budgets[c]==null&&actual[c]>0);
+  const remaining=(budget,spent)=>{
+    if(budget==null)return '<td>—</td>';
+    const value=budget-spent;
+    return `<td class="${value<0?'over':value>0?'under':'equal'}">${display(value)}</td>`;
+  };
+  const pocket=budgets['零用金'], pocketSpent=actual['零用金'];
+  const percent=n=>n.toLocaleString('zh-TW',{minimumFractionDigits:1,maximumFractionDigits:1})+'%';
+  const usage=pocket>0?pocketSpent/pocket*100:null;
   return `<section class="card"><h2>分類預算比較（${currency}）</h2>
-    <table class="budget-table"><thead><tr><th scope="col">科目</th><th scope="col">預算</th><th scope="col">實際支出</th><th scope="col">差異（百分比）</th></tr></thead><tbody>
-    ${budgetCategories.map(c=>{
-      const budget=budgets[c], spent=actual[c], diff=spent-budget;
-      const ratio=budget>0?'（'+(Math.abs(diff)/budget*100).toLocaleString('zh-TW',{maximumFractionDigits:1})+'%）':'';
-      const kind=diff>0?'over':diff<0?'under':'equal';
-      const status=diff>0?'超支':diff<0?'節約':'符合預算';
-      return `<tr><th scope="row">${c}</th><td>${budget==null?'—':display(budget)}</td><td>${display(spent)}</td>
-        <td class="${budget==null?'':kind}">${budget==null?'—':status+(diff?display(Math.abs(diff)):'')+ratio}</td></tr>`;
-    }).join('')}<tr><th scope="row">合計</th><td>${Object.keys(budgets).length?display(sum(Object.values(budgets))):'—'}</td><td><strong>${display(sum(Object.values(actual)))}</strong></td><td>—</td></tr></tbody></table></section>`;
+    <div class="budget-table-scroll"><table class="budget-table"><thead><tr><th scope="col">科目</th><th scope="col">預算</th><th scope="col">已支出</th><th scope="col">剩餘</th></tr></thead><tbody>
+      ${budgetCategories.map(c=>`<tr><th scope="row">${c}</th><td>${budgets[c]==null?'—':display(budgets[c])}</td><td>${display(actual[c])}</td>${remaining(budgets[c],actual[c])}</tr>`).join('')}
+      <tr class="budget-total"><th scope="row">合計</th><td>${hasBudget?display(totalBudget):'—'}</td><td>${display(totalSpent)}</td>${remaining(hasBudget&&!unbudgeted?totalBudget:null,totalSpent)}</tr>
+    </tbody></table></div>
+    ${hasBudget&&unbudgeted?'<p class="budget-footnote muted">部分支出尚未設定分類預算，暫不顯示合計剩餘。</p>':''}
+    ${usage!==null?`<div class="pocket-usage ${usage>100?'over':''}">
+      <div class="pocket-usage-row"><span>零用金使用率</span><strong>${percent(usage)}</strong></div>
+      <progress aria-label="零用金使用率" max="100" value="${Math.min(100,usage)}"></progress>
+      <small>${usage>100?'超出預算 '+percent(usage-100):'剩餘預算 '+percent(100-usage)}</small>
+    </div>`:''}
+    </section>`;
 }
 function categoryBudgetForm(trip){
   return `<details class="card"><summary>設定分類預算（選填）</summary><form id="category-budget-form" class="grid">
