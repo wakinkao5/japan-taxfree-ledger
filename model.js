@@ -2,6 +2,7 @@ export const categories = ['機票','住宿','交通','餐飲','購物','景點�
 export const budgetCategories = ['機票','住宿','網路通訊','零用金'];
 const budgetCategory = category => ['機票','住宿','網路通訊'].includes(category)?category:'零用金';
 export const budgetCategoryOf = record => budgetCategory(categoryOf(record));
+export const canRequestEntryRefund = (category,japanese,food=false) => japanese && category==='零用金' && !food;
 // Preserve existing category budgets, combining older detailed entries into the four budget groups.
 export function groupedBudgets(budgets={}){
   const grouped={};
@@ -174,7 +175,7 @@ const unique = items => new Set(items).size===items.length;
 const isoDate = s => typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s;
 export function validRecord(r, count) {
   const person=n=>Number.isInteger(n) && n>=0 && n<count;
-  if (!r || !nameOK(r.id) || !isoDate(r.date) || !isText(r.store) || !isText(r.branch) || !isText(r.note,500) || ![...categories,...oldCategories].includes(r.category) || !methods.includes(r.payment) || typeof r.food!=='boolean') return false;
+  if (!r || !nameOK(r.id) || !isoDate(r.date) || !isText(r.store) || !isText(r.branch) || !isText(r.note,500) || ![...categories,...oldCategories,'零用金'].includes(r.category) || !methods.includes(r.payment) || typeof r.food!=='boolean') return false;
   if (![r.total,r.net,r.tax].every(yen) || !r.total || r.net+r.tax!==r.total || !['auto','tax','total'].includes(r.input) || (r.rate!=null && !rateData(r.rate))) return false;
   if (!(r.photo===null || (typeof r.photo==='string' && r.photo.length<=2500000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(r.photo)))) return false;
   if(r.posted!=null && !yen(r.posted) || r.postedDate && !isoDate(r.postedDate) || r.receivedDate && !isoDate(r.receivedDate))return false;
@@ -199,7 +200,7 @@ export function validRecord(r, count) {
 export function validState(s) {
   return s && Array.isArray(s.records) && s.records.every(r=>validRecord(r,s.names.length)) && unique(s.records.map(r=>r.id)) &&
     Array.isArray(s.names) && s.names.every(nameOK) &&
-    Array.isArray(s.stores) && s.stores.every(p=>profile(p) && [...categories,...oldCategories].includes(p.category)) && unique(s.stores.map(p=>p.name)) &&
+    Array.isArray(s.stores) && s.stores.every(p=>profile(p) && [...categories,...oldCategories,'零用金'].includes(p.category)) && unique(s.stores.map(p=>p.name)) &&
     Array.isArray(s.agencies) && s.agencies.every(profile) && unique(s.agencies.map(p=>p.name)) &&
     (s.rate===null || rateData(s.rate));
 }

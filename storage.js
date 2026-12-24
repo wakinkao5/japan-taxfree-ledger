@@ -1,5 +1,5 @@
-import {summary} from './budget.js?v=3.2';
-import {initial,legacyTrip,validTripLock,baseCurrency,recordCurrency,baseAmount,updatedBudgetGroup} from './model.js?v=3.2';
+import {summary} from './budget.js?v=3.3';
+import {initial,legacyTrip,validTripLock,baseCurrency,recordCurrency,baseAmount,updatedBudgetGroup} from './model.js?v=3.3';
 
 export function openDB() {
   return new Promise((resolve,reject)=>{
@@ -135,7 +135,7 @@ export function updateCash(db,id,date,amount,kind,rate){
         if(diff<0||checks.some(c=>c.date===date&&c.amount===amount&&c.diff===diff))return;
 
         const recordId=crypto.randomUUID();
-        if(diff>0)records.add({id:recordId,tripId:id,date,entryCurrency:baseCurrency(trip),input:'total',store:'雜項支出',note:'每日現金核對差額',branch:'',category:'其他',payment:'現金',food:false,total:diff,net:diff,tax:0,photo:null,rate,status:'不適用',method:'',agency:'',fee:null,basis:'tax',actual:null,reconciliation:true},recordId);
+        if(diff>0)records.add({id:recordId,tripId:id,date,entryCurrency:baseCurrency(trip),input:'total',store:'雜項支出',note:'每日現金核對差額',branch:'',category:'零用金',payment:'現金',food:false,total:diff,net:diff,tax:0,photo:null,rate,status:'不適用',method:'',agency:'',fee:null,basis:'tax',actual:null,reconciliation:true},recordId);
         trips.put({...trip,checks:[...checks,{date,amount,diff,recordId:diff?recordId:null}]});
       }else{
         const sign=['現金調整減少','其他現金移出'].includes(kind)?-1:1;
