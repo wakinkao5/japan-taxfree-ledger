@@ -1,4 +1,4 @@
-import {feeAmount,threshold,baseCurrency,recordCurrency,baseAmount} from './model.js?v=3.5';
+import {feeAmount,threshold,baseCurrency,recordCurrency,baseAmount,effectiveOpening} from './model.js?v=3.6';
 
 export function summary(trip,records,date='9999-12-31'){
   let cash=0,walletCash=0,card=0,misc=0,received=0,cashRefund=0,estimate=0,flows=0;
@@ -18,6 +18,8 @@ export function summary(trip,records,date='9999-12-31'){
     }
   }
   for(const movement of trip.movements||[])if(movement.date<=date)flows+=movement.amount;
-  return {cash,card,misc,spent:cash+card,received,estimate,wallet:(trip.opening??0)+flows+cashRefund-walletCash};
+  const opening=effectiveOpening(trip);
+  return {cash,card,misc,spent:cash+card,received,estimate,opening,
+    wallet:opening.amount===null?null:opening.amount+flows+cashRefund-walletCash};
 }
 

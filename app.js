@@ -1,6 +1,6 @@
-import {summary} from "./budget.js?v=3.5";
-import {priorBackup,updateCash,openDB,readBook,scopeBook,writeBook,transitionTrip,deleteTrip} from './storage.js?v=3.5';
-import {categories,methods,statuses,modes,initial,yen,rateOK,sum,even,refundShares,settlement,settlementParts,categoryOf,refundRequested,currencies,roundShare,validRecord,validState,validBook,validTrip,travelerCount,legacyTrip,threshold,feeAmount,baseCurrency,recordCurrency,japanPurchase,moneyUnits,baseAmount,settlementRate,calculateEntryAmounts,entryTaxDefaults,budgetCategories,budgetCategoryOf,canRequestEntryRefund,groupedBudgets,budgetActuals,expenseSubtotal,projectEntryRates} from './model.js?v=3.5';
+import {summary} from "./budget.js?v=3.6";
+import {priorBackup,updateCash,openDB,readBook,scopeBook,writeBook,transitionTrip,deleteTrip} from './storage.js?v=3.6';
+import {categories,methods,statuses,modes,initial,yen,rateOK,sum,even,refundShares,settlement,settlementParts,categoryOf,refundRequested,currencies,roundShare,validRecord,validState,validBook,validTrip,travelerCount,legacyTrip,threshold,feeAmount,baseCurrency,recordCurrency,japanPurchase,moneyUnits,baseAmount,settlementRate,calculateEntryAmounts,entryTaxDefaults,entryCategories,entryCategoryOf,budgetCategories,budgetCategoryOf,effectiveOpening,effectiveTripBudget,canRequestEntryRefund,groupedBudgets,budgetActuals,expenseSubtotal,projectEntryRates} from './model.js?v=3.6';
 
 const $ = (s, root=document) => root.querySelector(s);
 const app = $('#app');
@@ -134,7 +134,7 @@ function tripsView() {
     <h2 class="trip-group">進行中</h2>${group(false)||empty('目前沒有進行中的旅程。')}
     <h2 class="trip-group">已結案</h2>${group(true)||'<p class="muted">目前沒有已結案的旅程。</p>'}`;
 }
-function tripEditor(id) {
+function tripEditor(id,openBudget=false) {
   const t=state.trips.find(t=>t.id===id);
   if(t?.archived)return;
   const base=t?baseCurrency(t):'JPY';
@@ -152,9 +152,11 @@ function tripEditor(id) {
     <p class="muted">混用其他幣別時，在此統一設定 1 單位外幣折合台幣的匯率。</p><div class="grid">
     ${currencies.filter(c=>c!=='TWD').map(c=>label(currencyNames[c],input('projectRate_'+c,t?.currencyRates?.[c],rateInput))).join('')}
     </div></details>
-    <details class="full"><summary>日期備註與預算（選填）</summary><div class="grid">
+    <details class="full"${openBudget?' open':''}><summary>日期備註與預算（選填）</summary><div class="grid">
     ${label('出發日期',input('start',t?.start,'type="date"'))}${label('回國日期',input('end',t?.end,'type="date"'))}
-    ${label('旅程總預算（預設幣別）',input('budget',major(t?.budget,base),amountInput))}${label('初始現金（預設幣別）',input('opening',major(t?.opening,base),amountInput))}</div></details>
+    ${label('備用總預算（未設定分類預算時適用）',input('budget',major(t?.budget,base),amountInput))}
+    ${label('初始現金（選填，留空自動使用零用金預算）',input('opening',major(t?.opening,base),amountInput+` placeholder="${t&&effectiveOpening(t).source==='budget'?major(effectiveOpening(t).amount,base):'自動帶入零用金預算'}"`))}
+    <small class="full muted">分類預算設定後，旅程總預算自動加總。若初始現金與零用金預算不同，可在此輸入實際攜帶現金。</small></div></details>
     ${errorBox}<div class="full actions"><button class="primary" type="submit">${t?'儲存旅程':'建立並啟用'}</button>${button('取消','trip-cancel')}</div></form>
     ${t?`<details class="card"><summary>管理旅程</summary>${button('永久刪除旅程','trip-delete:'+esc(t.id),'danger')}</details>`:''}`;
   const f=$('#trip-form'), count=field(f,'count'), party=$('#party-fields');
@@ -315,7 +317,7 @@ function entryView() {
         ${label('日期',input('date',r?.date??dateNow(),'type="date" required'))}
         ${label('付款方式',select('payment',methods,r?.payment))}
         ${label('店家（選填）',input('store',r?.store,'list="shop-list" maxlength="100" placeholder="可留白或輸入店家"')+`<datalist id="shop-list">${state.stores.map(s=>option(s.name)).join('')}</datalist>`)}
-        ${label('科目',select('category',budgetCategories,r?budgetCategoryOf(r):'零用金'))}
+        ${label('科目',select('category',entryCategories,r?entryCategoryOf(r):'零用金'))}
         ${label('備註（選填）',input('note',r?.note,'maxlength="500" placeholder="可留白，例如午餐、伴手禮"'), 'full')}
         <details class="full"${r?.branch?' open':''}><summary>分店（選填）</summary><div class="grid">${label('分店',input('branch',r?.branch,'maxlength="100" placeholder="例：道頓堀店"'),'full')}</div></details>
       </section>
@@ -388,7 +390,7 @@ function entryView() {
     }
     if(name==='store' && !form.refundLocked){
       const store=state.stores.find(s=>s.name===value(form,'store'));
-      if(store)field(form,'category').value=budgetCategoryOf(store);
+      if(store)field(form,'category').value=entryCategoryOf(store);
     }
     if(!form.refundLocked && !canRequestEntryRefund(value(form,'category'),
       value(form,'entryCurrency')==='JPY' && marked(form,'japanPurchase'),Boolean(r?.food))){
@@ -518,11 +520,11 @@ async function saveEntry(f,old) {
     if(inJapan && (a.input==='tax'||marked(f,'manualTax')) && minorAmount(f,'tax',currency)===null){
       setError(f,'請輸入收據稅金（無稅請填 0）。');return;
     }
-    if(!budgetCategories.includes(category)){
+    if(!entryCategories.includes(category)){
       setError(f,'請選擇有效的記帳科目。');return;
     }
     const food=Boolean(old?.food);
-    if(f.refundLocked && category!==budgetCategoryOf(old)){
+    if(f.refundLocked && category!==entryCategoryOf(old)){
       setError(f,'此筆已登記退稅，請先在退稅頁調整退稅狀態，再變更科目。');return;
     }
     const taxRequested=canRequestEntryRefund(category,inJapan,food) && marked(f,'taxRequested');
@@ -733,7 +735,7 @@ function profileEditor(group,index) {
   const container=$('#profile-editor');
   container.innerHTML=`<form class="grid divider" id="profile-form">
     ${label(store?'店家名稱':'機構名稱',input('name',record?.name,'required maxlength="100"'))}
-    ${store?label('分類',select('category',budgetCategories,record?budgetCategoryOf(record):'零用金')):''}
+    ${store?label('分類',select('category',entryCategories,record?entryCategoryOf(record):'零用金')):''}
     ${label('退稅方式',select('method',['',...methods],record?.method))}
     ${store?label('退稅機構',select('agency',['',...state.agencies.map(a=>a.name)],record?.agency)) : ''}
     ${label('手續費（%）',input('fee',record?.fee,percent+' placeholder="留空＝待確認"'))}
@@ -817,6 +819,16 @@ async function action(raw) {
     case 'prior':await exportBackup(true);break;
     case 'trip-new':page='trips';tripEditor();break;
     case 'trip-edit':if(trip && !trip.archived){page='trips';tripEditor(id);}break;
+    case 'trip-budget-edit':if(trip && !trip.archived){page='trips';tripEditor(id,true);}break;
+    case 'confirm-opening':{
+      if(!trip || trip.archived || effectiveOpening(trip).source!=='budget')break;
+      const amount=effectiveOpening(trip).amount;
+      if(!confirm('確認出發時實際攜帶現金為 '+formatMinor(amount,baseCurrency(trip))+'？確認後可進行每日現金核對。'))break;
+      pending=true;
+      try{await commit(state,{confirmOpening:{tripId:trip.id,amount}});go('budget');toast('已確認初始現金');}
+      finally{pending=false;}
+      break;
+    }
     case 'trip-delete':if(trip && !trip.archived)tripDeleteForm(trip);break;
     case 'trip-cancel':go('trips');break;
     case 'switch':await commit(state,{active:id});go('overview');break;
@@ -892,6 +904,7 @@ function categoryBudgetTable(trip,records){
       <tr class="budget-total"><th scope="row">合計</th><td>${hasBudget?display(totalBudget):'—'}</td><td>${display(totalSpent)}</td>${remaining(hasBudget&&!unbudgeted?totalBudget:null,totalSpent)}</tr>
     </tbody></table></div>
     ${hasBudget&&unbudgeted?'<p class="budget-footnote muted">部分支出尚未設定分類預算，暫不顯示合計剩餘。</p>':''}
+    <p class="budget-footnote muted">零用金計入現金日常支出；信用卡計入刷卡日常支出。機票、住宿、網路通訊各自統計。</p>
     ${usage!==null?`<div class="pocket-usage ${usage>100?'over':''}">
       <div class="pocket-usage-row"><span>零用金使用率</span><strong>${percent(usage)}</strong></div>
       <progress aria-label="零用金使用率" max="100" value="${Math.min(100,usage)}"></progress>
@@ -933,17 +946,22 @@ function budgetView(){
   const display=n=>formatMinor(n,currency);
   const line=(name,n,fmt=display)=>`<div class="budget-line"><span>${name}</span><strong>${fmt(n)}</strong></div>`;
   const kinds=['額外換匯','ATM 提款','現金退款','現金補充','現金調整增加','現金調整減少','其他現金移出'];
-  const ratio=t.budget?Math.round(totals.spent/t.budget*100):null;
+  const totalBudget=effectiveTripBudget(t), budget=totalBudget.amount;
+  const opening=totals.opening;
+  const ratio=budget>0?Math.round(totals.spent/budget*100):null;
   app.innerHTML=`<h1>旅程預算</h1><h2>${esc(t.title)}</h2>
     <p class="muted">${rateText(fixedRate(t),baseCurrency(t))}</p>
     ${categoryBudgetTable(t,state.records)}
     ${t.archived?'':categoryBudgetForm(t)}
     <section class="card"><div class="row"><h2>累計消費</h2><strong class="amount">${display(totals.spent)}<small>${recordedConversion(state.records,r=>r.total)}</small></strong></div>
-    ${t.budget!=null?line('旅程總預算',t.budget)+(rate?'<p class="muted">總預算折合約 '+nt(major(t.budget,currency)*rate)+'</p>':'')+line(totals.spent>t.budget?'預算超支':'剩餘預算',Math.abs(t.budget-totals.spent)):'<p>尚未設定總預算</p>'}
+    ${budget!=null?line('旅程總預算',budget)+(totalBudget.source==='categories'?'<small class="muted">依已設定的分類預算加總</small>':'')+(rate?'<p class="muted">總預算折合約 '+nt(major(budget,currency)*rate)+'</p>':'')+line(totals.spent>budget?'預算超支':'剩餘預算',Math.abs(budget-totals.spent)):'<p>尚未設定總預算</p>'}
     ${ratio==null?'':`<progress max="100" value="${Math.min(100,ratio)}"></progress> 已使用 ${ratio}%`}
     ${line('現金支出',totals.cash)}${line('信用卡支出',totals.card)}${line('其中雜項支出',totals.misc)}
-    ${line('手上剩餘現金（'+currency+'）',totals.wallet)}${state.records.some(r=>r.payment==='現金'&&recordCurrency(r)!==currency)?'<p class="muted">現金清點只核對旅程預設幣別，其他幣別現金仍計入總支出。</p>':''}${line('預估可退稅（日圓）',totals.estimate,money)}${line('已收到退稅（日圓）',totals.received,money)}
-    ${t.archived?'':button('編輯預算與初始現金','trip-edit:'+esc(t.id))}</section>
+    ${line('初始現金（'+(opening.source==='budget'?'零用金預算估算':currency)+'）',opening.amount,n=>n===null?'尚未設定':display(n))}
+    ${line(opening.source==='budget'?'估計剩餘現金（'+currency+'）':'手上剩餘現金（'+currency+'）',totals.wallet,n=>n===null?'尚未設定':display(n))}
+    ${opening.source==='budget'?`<p class="muted">尚未確認實際攜帶現金，暫用零用金預算計算；信用卡支出不扣除現金。</p>${t.archived?'':button('確認初始現金 '+display(opening.amount),'confirm-opening:'+esc(t.id))}`:''}
+    ${state.records.some(r=>r.payment==='現金'&&recordCurrency(r)!==currency)?'<p class="muted">現金清點只核對旅程預設幣別，其他幣別現金仍計入總支出。</p>':''}${line('預估可退稅（日圓）',totals.estimate,money)}${line('已收到退稅（日圓）',totals.received,money)}
+    ${t.archived?'':button('編輯預算與初始現金','trip-budget-edit:'+esc(t.id))}</section>
     ${t.archived?'':`<form class="card grid" id="count-form"><h2 class="full">每日現金核對</h2>
     ${label('核對日期',input('date',dateNow(),'type="date" required'))}${label('實際清點（'+currency+'）',input('count','',amountInput+' required'))}
     <output id="count-result" class="full"></output><button class="primary full" type="submit">確認核對</button></form>
@@ -956,6 +974,11 @@ function budgetView(){
   const f=$('#count-form'), flow=$('#flow-form');
   function preview(){
     const counted=minorAmount(f,'count',currency),day=value(f,'date'),wallet=summary(t,state.records,day).wallet;
+    if(t.opening==null){
+      $('#count-result').textContent='請先確認實際初始現金，再進行每日現金核對。';
+      f.querySelector('button').disabled=true;
+      return;
+    }
     const diff=wallet-counted;
     $('#count-result').textContent='帳面 '+display(wallet)+(counted===null?'':diff>0?' · 今日有 '+display(diff)+' 未記錄現金支出，是否列入雜項支出？':diff<0?' · 多出 '+display(-diff)+'，請確認退款、補充現金或記帳錯誤。':' · 清點相符');
     f.querySelector('button').disabled=!yen(counted)||diff<0;
@@ -966,6 +989,7 @@ function budgetView(){
     e.preventDefault();if(pending)return;pending=true;
     try{
       const count=e.target===f,form=e.target,amount=minorAmount(form,count?'count':'amount',currency);
+      if(count && t.opening==null){toast('請先確認實際初始現金。');return;}
       if(!yen(amount) || (!count&&!amount)){toast('請輸入符合幣別的小數位數及有效金額。');return;}
       await updateCash(database,t.id,value(form,'date'),amount,count?'清點':value(form,'kind'),fixedRate(t));
       state=await readState();budgetView();toast('已儲存');

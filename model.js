@@ -1,9 +1,16 @@
 export const categories = ['機票','住宿','交通','餐飲','購物','景點門票','旅遊保險','網路通訊','其他'];
-export const budgetCategories = ['機票','住宿','網路通訊','零用金'];
-const budgetCategory = category => ['機票','住宿','網路通訊'].includes(category)?category:'零用金';
-export const budgetCategoryOf = record => budgetCategory(categoryOf(record));
+export const entryCategories = ['機票','住宿','網路通訊','零用金'];
+export const budgetCategories = [...entryCategories,'信用卡'];
+const entryCategory = category => ['機票','住宿','網路通訊'].includes(category)?category:'零用金';
+const budgetCategory = category => category==='信用卡'?category:entryCategory(category);
+export const entryCategoryOf = record => entryCategory(categoryOf(record));
+// Fixed travel expenses remain in their own category regardless of payment method.
+export const budgetCategoryOf = record => {
+  const category=entryCategoryOf(record);
+  return category==='零用金' && record.payment==='信用卡'?'信用卡':category;
+};
 export const canRequestEntryRefund = (category,japanese,food=false) => japanese && category==='零用金' && !food;
-// Preserve existing category budgets, combining older detailed entries into the four budget groups.
+// Preserve existing category budgets, combining older detailed entries into the current budget groups.
 export function groupedBudgets(budgets={}){
   const grouped={};
   for(const [category,amount] of Object.entries(budgets)){
@@ -11,6 +18,16 @@ export function groupedBudgets(budgets={}){
     grouped[group]=(grouped[group]??0)+amount;
   }
   return grouped;
+}
+export function effectiveTripBudget(trip){
+  const budgets=groupedBudgets(trip.categoryBudgets);
+  return Object.keys(budgets).length?{amount:sum(Object.values(budgets)),source:'categories'}:
+    {amount:trip.budget??null,source:trip.budget==null?'unset':'manual'};
+}
+export function effectiveOpening(trip){
+  if(trip.opening!=null)return {amount:trip.opening,source:'manual'};
+  const pocket=groupedBudgets(trip.categoryBudgets)['零用金'];
+  return pocket==null?{amount:null,source:'unset'}:{amount:pocket,source:'budget'};
 }
 export function budgetActuals(records){
   const grouped=Object.fromEntries(budgetCategories.map(category=>[category,0]));
@@ -234,7 +251,7 @@ export function validTrip(t) {
     (t.fixedRate==null||rateOK(t.fixedRate)) && (t.foreignRate==null||(Number.isFinite(t.foreignRate)&&t.foreignRate>0&&t.foreignRate<=1000000)) &&
     (t.currencyRates===undefined || (t.currencyRates && typeof t.currencyRates==='object' && !Array.isArray(t.currencyRates) &&
       Object.entries(t.currencyRates).every(([currency,rate])=>currencies.includes(currency)&&currency!=='TWD'&&rateOK(rate)))) &&
-    (t.categoryBudgets===undefined || Object.entries(t.categoryBudgets).every(([category,amount])=>[...categories,'零用金'].includes(category)&&yen(amount))) &&
+    (t.categoryBudgets===undefined || Object.entries(t.categoryBudgets).every(([category,amount])=>[...categories,'零用金','信用卡'].includes(category)&&yen(amount))) &&
     [t.budget,t.opening].every(v=>v==null||yen(v)) && (t.cashRate==null||rateOK(t.cashRate)) &&
     (t.memberIds===undefined||(Array.isArray(t.memberIds)&&t.memberIds.length===t.names.length&&t.memberIds.every(nameOK)&&unique(t.memberIds))) &&
     (t.movements===undefined||(Array.isArray(t.movements)&&t.movements.every(m=>m&&nameOK(m.id)&&isoDate(m.date)&&yen(Math.abs(m.amount))&&nameOK(m.kind)))) &&

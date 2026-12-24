@@ -1,5 +1,5 @@
-import {summary} from './budget.js?v=3.5';
-import {initial,legacyTrip,validTripLock,baseCurrency,recordCurrency,baseAmount,updatedBudgetGroup} from './model.js?v=3.5';
+import {summary} from './budget.js?v=3.6';
+import {initial,legacyTrip,validTripLock,baseCurrency,recordCurrency,baseAmount,updatedBudgetGroup,effectiveOpening,yen} from './model.js?v=3.6';
 
 export function openDB() {
   return new Promise((resolve,reject)=>{
@@ -85,6 +85,15 @@ export function writeBook(db,updated,change) {
         trips.put({...trip,categoryBudgets});
       };
     }
+    if(change.confirmOpening){
+      const {tripId,amount}=change.confirmOpening;
+      const req=trips.get(tripId);
+      req.onsuccess=()=>{
+        const trip=req.result;
+        if(!trip || trip.archived || trip.opening!=null || !yen(amount) || effectiveOpening(trip).amount!==amount){tx.abort();return;}
+        trips.put({...trip,opening:amount});
+      };
+    }
     if(change.active){
       if(change.createTrip)settings.put(change.active,'active');
       else {
@@ -130,6 +139,8 @@ export function updateCash(db,id,date,amount,kind,rate){
       const trip=t.result;
       if(!trip||trip.archived||!Number.isSafeInteger(amount)||amount<0){tx.abort();return;}
       if(kind==='清點'){
+        // Never create a reconciliation expense from an unconfirmed estimate.
+        if(trip.opening==null){tx.abort();return;}
         const diff=summary(trip,rows.result,date).wallet-amount;
         const checks=trip.checks??[];
         if(diff<0||checks.some(c=>c.date===date&&c.amount===amount&&c.diff===diff))return;
