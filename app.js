@@ -1,6 +1,6 @@
-import {summary} from "./budget.js?v=3.3";
-import {priorBackup,updateCash,openDB,readBook,scopeBook,writeBook,transitionTrip,deleteTrip} from './storage.js?v=3.3';
-import {categories,methods,statuses,modes,initial,yen,rateOK,sum,even,refundShares,settlement,settlementParts,categoryOf,refundRequested,currencies,roundShare,validRecord,validState,validBook,validTrip,travelerCount,legacyTrip,threshold,feeAmount,baseCurrency,recordCurrency,japanPurchase,moneyUnits,baseAmount,settlementRate,calculateEntryAmounts,entryTaxDefaults,budgetCategories,budgetCategoryOf,canRequestEntryRefund,groupedBudgets,budgetActuals,expenseSubtotal} from './model.js?v=3.3';
+import {summary} from "./budget.js?v=3.4";
+import {priorBackup,updateCash,openDB,readBook,scopeBook,writeBook,transitionTrip,deleteTrip} from './storage.js?v=3.4';
+import {categories,methods,statuses,modes,initial,yen,rateOK,sum,even,refundShares,settlement,settlementParts,categoryOf,refundRequested,currencies,roundShare,validRecord,validState,validBook,validTrip,travelerCount,legacyTrip,threshold,feeAmount,baseCurrency,recordCurrency,japanPurchase,moneyUnits,baseAmount,settlementRate,calculateEntryAmounts,entryTaxDefaults,budgetCategories,budgetCategoryOf,canRequestEntryRefund,groupedBudgets,budgetActuals,expenseSubtotal,projectEntryRates} from './model.js?v=3.4';
 
 const $ = (s, root=document) => root.querySelector(s);
 const app = $('#app');
@@ -145,9 +145,13 @@ function tripEditor(id) {
     <div class="full grid" id="party-fields"></div>
     ${label('旅程預設幣別',t?`<span>${currencyNames[base]}</span>`:currencySelect('baseCurrency',base),'full')}
     <div class="full" id="trip-rate">${label('預設幣別匯率（1 單位折合台幣）',input('fixedRate',t?.fixedRate,rateInput))}
-    <small class="muted">同一旅程混用幣別時需設定，離線可手動輸入。</small></div>
+    <small class="muted">整趟旅程的新記帳自動套用；既有收據匯率不變。</small></div>
     ${label('分攤結算幣別',currencySelect('currency',t?.currency),'full')}
     ${label('固定換算：1 單位旅程預設幣別等於多少結算幣',input('foreignRate',t?.foreignRate,rateInput.replace('max="100"','max="1000000"')),'full')}
+    <details class="full" id="extra-rates"><summary>其他消費幣別固定匯率（選填）</summary>
+    <p class="muted">混用其他幣別時，在此統一設定 1 單位外幣折合台幣的匯率。</p><div class="grid">
+    ${currencies.filter(c=>c!=='TWD').map(c=>label(currencyNames[c],input('projectRate_'+c,t?.currencyRates?.[c],rateInput))).join('')}
+    </div></details>
     <details class="full"><summary>日期備註與預算（選填）</summary><div class="grid">
     ${label('出發日期',input('start',t?.start,'type="date"'))}${label('回國日期',input('end',t?.end,'type="date"'))}
     ${label('旅程總預算（預設幣別）',input('budget',major(t?.budget,base),amountInput))}${label('初始現金（預設幣別）',input('opening',major(t?.opening,base),amountInput))}</div></details>
@@ -174,6 +178,11 @@ function tripEditor(id) {
     field(f,'fixedRate').disabled=currency==='TWD';
     field(f,'foreignRate').closest('label').hidden=optional;
     field(f,'foreignRate').disabled=optional;
+    for(const c of currencies.filter(c=>c!=='TWD')){
+      const el=field(f,'projectRate_'+c);
+      el.closest('label').hidden=c===currency || c===value(f,'currency');
+      el.disabled=el.closest('label').hidden;
+    }
   };
   field(f,'currency').onchange=showForeign;
   if(!t)field(f,'baseCurrency').onchange=()=>{
@@ -192,7 +201,16 @@ function tripEditor(id) {
     draw();
     const split=peopleCount>1;
     const currency=t?base:value(f,'baseCurrency');
-    const trip={...t,baseCurrency:currency,memberIds:members.map(m=>m.id??crypto.randomUUID()),budget:minorAmount(f,'budget',currency),opening:minorAmount(f,'opening',currency),fixedRate:currency==='TWD'?null:num(f,'fixedRate'),currency:value(f,'currency'),foreignRate:num(f,'foreignRate'),id:t?.id??crypto.randomUUID(),title:value(f,'title'),start:value(f,'start'),end:value(f,'end'),
+    const currencyRates={...t?.currencyRates};
+    for(const c of currencies.filter(c=>c!=='TWD')){
+      const el=field(f,'projectRate_'+c);
+      if(el.disabled)continue;
+      const rate=num(f,'projectRate_'+c);
+      if(rate===null)delete currencyRates[c];
+      else if(!rateOK(rate)){setError(f,'請輸入有效的旅程固定匯率。');return;}
+      else currencyRates[c]=rate;
+    }
+    const trip={...t,currencyRates,baseCurrency:currency,memberIds:members.map(m=>m.id??crypto.randomUUID()),budget:minorAmount(f,'budget',currency),opening:minorAmount(f,'opening',currency),fixedRate:currency==='TWD'?null:num(f,'fixedRate'),currency:value(f,'currency'),foreignRate:num(f,'foreignRate'),id:t?.id??crypto.randomUUID(),title:value(f,'title'),start:value(f,'start'),end:value(f,'end'),
       split,archived:t?.archived??false,names:members.map((m,i)=>m.name.trim()||'旅伴 '+(i+1)),retired:members.map(m=>m.retired)};
     if(!validTrip(trip)){setError(f,'請檢查名稱、人數及選填資料。');return;}
     pending=true;
@@ -291,7 +309,7 @@ function entryView() {
   const currency=r?recordCurrency(r):baseCurrency(state.trip);
   const hasRefund=Boolean(r && historicalRefund(r));
   const isJapan=r?japanPurchase(r):currency==='JPY';
-  app.innerHTML=`<h1>${r?'修改記帳':'新增記帳'}</h1><p class="muted">按收據幣別記帳，設定匯率後自動換算台幣。</p>
+  app.innerHTML=`<h1>${r?'修改記帳':'新增記帳'}</h1><p class="muted">按收據幣別記帳，自動套用旅程固定匯率。</p>
     <form id="entry-form">
       <section class="card grid">
         ${label('日期',input('date',r?.date??dateNow(),'type="date" required'))}
@@ -310,11 +328,10 @@ function entryView() {
         ${label('未稅金額（必填）',input('net',major(r?.net,currency),amountInput))}
         ${label('含稅總額（必填）',input('total',major(r?.total,currency),amountInput))}
         <div class="full grid" id="tax-settings">
-          ${label('日本消費稅率','<select name="taxRate"><option value="10">10%</option><option value="8">8%</option></select>')}
+          ${label('日本消費稅率','<select name="taxRate"><option value="10">10%｜一般購物、餐廳內用</option><option value="8">8%｜食品、符合規定的外帶餐飲</option><option value="0">0%｜免稅／無消費稅</option></select>')}
           ${check('manualTax','手動修正收據稅金')}
         </div>
         ${label('<span id="tax-field-label">收據稅金</span>',input('tax',r?.tax===0&&!isJapan?'':major(r?.tax,currency),amountInput))}
-        <div class="full" id="entry-rate">${label('本筆匯率（1 單位消費幣別折合台幣，選填）',input('entryRate',r?.rate?.value,rateInput))}</div>
         <p class="full muted" id="entry-rate-hint"></p>
       </section>
       <div class="hero" aria-live="polite"><div><small>含稅支出</small><strong id="yen-preview">¥0</strong></div><div class="right"><small id="conversion-label"></small><strong id="nt-preview">—</strong></div></div>
@@ -359,7 +376,6 @@ function entryView() {
   form.addEventListener('input',event=>{
     const name=event.target.name;
     if(name==='entryCurrency'){
-      field(form,'entryRate').value='';
       field(form,'tax').value='';
       field(form,'manualTax').checked=false;
       field(form,'japanPurchase').checked=value(form,'entryCurrency')==='JPY';
@@ -396,16 +412,7 @@ function entryView() {
   form.onsubmit=e=>{e.preventDefault();saveEntry(form,r);};
 }
 function entryRates(form,currency){
-  const trip=state.trip, base=baseCurrency(trip);
-  const old=form.record;
-  const entered=num(form,'entryRate');
-  const unchanged=old && currency===recordCurrency(old) && !form.currencyChanged && entered===(old.rate?.value??null);
-  if(unchanged)return {rate:old.rate,baseFx:old.baseFx};
-  const defaults=currency==='TWD'?rateData(1,'旅程固定匯率'):currency===base?fixedRate(trip):null;
-  const rate=currency==='TWD'||entered===null?defaults:rateData(entered,'手動');
-  const projectRate=fixedRate(trip);
-  const baseFx=currency!==base && rate && projectRate?rate.value/projectRate.value*moneyUnits(base)/moneyUnits(currency):undefined;
-  return {rate,baseFx};
+  return projectEntryRates(state.trip,currency,form.record);
 }
 function amounts(f) {
   const currency=value(f,'entryCurrency'), japanese=currency==='JPY' && marked(f,'japanPurchase');
@@ -431,10 +438,10 @@ function previewEntry(f) {
   if(!japanese && mode.value==='auto')mode.value='total';
   const a=amounts(f), {rate,baseFx}=entryRates(f,currency);
   $('#japan-purchase').hidden=currency!=='JPY';
-  $('#entry-rate').hidden=currency==='TWD';
-  field(f,'entryRate').disabled=currency==='TWD';
   const needsRate=currency!==baseCurrency(state.trip) && baseFx===undefined;
-  $('#entry-rate-hint').textContent=needsRate?'混用幣別需設定本筆台幣匯率及旅程預設幣別匯率。':rateText(rate,currency);
+  const historical=f.record && recordCurrency(f.record)===currency;
+  $('#entry-rate-hint').textContent=needsRate?'請至「專案首頁 → 編輯旅程」設定此消費幣別的固定匯率。':
+    (historical?'原記帳匯率：':'旅程固定匯率：')+rateText(rate,currency);
   const tax=$('#tax-toggle');
   tax.hidden=!canRequestEntryRefund(value(f,'category'),japanese,Boolean(f.record?.food));
   field(f,'taxRequested').disabled=tax.hidden || Boolean(f.refundLocked);
@@ -519,9 +526,12 @@ async function saveEntry(f,old) {
       setError(f,'此筆已登記退稅，請先在退稅頁調整退稅狀態，再變更科目。');return;
     }
     const taxRequested=canRequestEntryRefund(category,inJapan,food) && marked(f,'taxRequested');
+    if(taxRequested && a.tax===0 && !f.refundLocked){
+      setError(f,'此筆收據稅金為 0，沒有消費稅可退；請確認收據或取消申請退稅。');return;
+    }
     const {rate,baseFx}=entryRates(f,currency);
     if(currency!==baseCurrency(state.trip) && baseFx===undefined){
-      setError(f,'請設定本筆台幣匯率及旅程預設幣別匯率。');return;
+      setError(f,'請至專案首頁的編輯旅程設定消費幣別固定匯率，再記帳。');return;
     }
     const oldShared=old?.mode && old.mode!==modes[0];
     const keepShares=oldShared && !f.splitChanged;

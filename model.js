@@ -50,6 +50,21 @@ export function conversion(trip) {
   const currency=trip.currency??'JPY';
   return currency===baseCurrency(trip)?1:currency==='TWD'?trip.fixedRate:trip.foreignRate;
 }
+// Snapshot a project rate for each newly saved receipt. Existing receipt rates are never recalculated.
+export function projectEntryRates(trip,currency,old,time=new Date().toISOString()){
+  if(old && currency===recordCurrency(old))return {rate:old.rate??null,baseFx:old.baseFx};
+  const base=baseCurrency(trip), baseRate=base==='TWD'?1:trip.fixedRate;
+  const settlement=trip.currency??'JPY';
+  const settlementFx=currency===settlement && currency!==base && currency!=='TWD' &&
+    Number.isFinite(trip.foreignRate) && trip.foreignRate>0?trip.foreignRate:null;
+  let value=currency==='TWD'?1:currency===base?baseRate:
+    settlementFx && rateOK(baseRate)?baseRate/settlementFx:trip.currencyRates?.[currency];
+  if(!rateOK(value))value=null;
+  const rate=value===null?null:{value,time,source:'旅程固定匯率'};
+  const baseFx=currency===base?undefined:settlementFx?moneyUnits(base)/(settlementFx*moneyUnits(currency)):
+    rate && rateOK(baseRate)?value/baseRate*moneyUnits(base)/moneyUnits(currency):undefined;
+  return {rate,baseFx};
+}
 export function settlementRate(trip,record) {
   const currency=trip.currency??'JPY';
   if(currency===recordCurrency(record))return 1/moneyUnits(currency);
@@ -79,7 +94,7 @@ export const yen = n => Number.isSafeInteger(n) && n>=0 && n<=100000000;
 // Amounts are stored in minor currency units; tax rounding is to the nearest unit.
 export function calculateEntryAmounts(input, netValue, totalValue, receiptTax, japanese, taxRate=10, manualTax=false) {
   const auto = japanese && input!=='tax' && !manualTax;
-  const rate = taxRate===8?8:10;
+  const rate = [0,8,10].includes(taxRate)?taxRate:10;
   if(input==='total'){
     const total=totalValue??0;
     const tax=auto?Math.round(total*rate/(100+rate)):receiptTax??0;
@@ -90,11 +105,14 @@ export function calculateEntryAmounts(input, netValue, totalValue, receiptTax, j
   return {input,net,tax,total:net+tax};
 }
 export function entryTaxDefaults(record,japanese) {
-  const rate=record?.taxRate===8?8:10;
+  const rate=[0,8,10].includes(record?.taxRate)?record.taxRate:10;
   if(!record || !japanese || record.input==='tax')return {rate,manual:false};
   const matches = r => calculateEntryAmounts(record.input,record.net,record.total,null,true,r,false).tax===record.tax;
   // Old receipts have no tax settings; retain their exact recorded tax on editing.
-  if(record.taxRate===undefined && !matches(10) && matches(8))return {rate:8,manual:false};
+  if(record.taxRate===undefined && !record.taxManual && !matches(10)){
+    if(matches(8))return {rate:8,manual:false};
+    if(matches(0))return {rate:0,manual:false};
+  }
   return {rate,manual:record.taxManual===true || !matches(rate)};
 }
 export const rateOK = n => Number.isFinite(n) && n>0 && n<=100;
@@ -180,7 +198,7 @@ export function validRecord(r, count) {
   if (!(r.photo===null || (typeof r.photo==='string' && r.photo.length<=2500000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(r.photo)))) return false;
   if(r.posted!=null && !yen(r.posted) || r.postedDate && !isoDate(r.postedDate) || r.receivedDate && !isoDate(r.receivedDate))return false;
   if(r.taxRequested!==undefined && typeof r.taxRequested!=='boolean')return false;
-  if(r.taxRate!==undefined && ![8,10].includes(r.taxRate))return false;
+  if(r.taxRate!==undefined && ![0,8,10].includes(r.taxRate))return false;
   if(r.taxManual!==undefined && typeof r.taxManual!=='boolean')return false;
   if(r.roundHundred!==undefined && typeof r.roundHundred!=='boolean')return false;
   if(r.splitCount!==undefined && (!Number.isSafeInteger(r.splitCount) || r.splitCount<2 || r.splitCount!==r.members?.filter(Boolean).length))return false;
@@ -214,6 +232,8 @@ export function validTrip(t) {
     (t.lock===undefined || validTripLock(t.lock)) && typeof t.split==='boolean' && typeof t.archived==='boolean' &&
     (t.currency===undefined || currencies.includes(t.currency)) && currencies.includes(baseCurrency(t)) &&
     (t.fixedRate==null||rateOK(t.fixedRate)) && (t.foreignRate==null||(Number.isFinite(t.foreignRate)&&t.foreignRate>0&&t.foreignRate<=1000000)) &&
+    (t.currencyRates===undefined || (t.currencyRates && typeof t.currencyRates==='object' && !Array.isArray(t.currencyRates) &&
+      Object.entries(t.currencyRates).every(([currency,rate])=>currencies.includes(currency)&&currency!=='TWD'&&rateOK(rate)))) &&
     (t.categoryBudgets===undefined || Object.entries(t.categoryBudgets).every(([category,amount])=>[...categories,'零用金'].includes(category)&&yen(amount))) &&
     [t.budget,t.opening].every(v=>v==null||yen(v)) && (t.cashRate==null||rateOK(t.cashRate)) &&
     (t.memberIds===undefined||(Array.isArray(t.memberIds)&&t.memberIds.length===t.names.length&&t.memberIds.every(nameOK)&&unique(t.memberIds))) &&
