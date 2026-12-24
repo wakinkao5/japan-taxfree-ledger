@@ -1,6 +1,6 @@
-import {summary} from "./budget.js?v=3.0";
-import {priorBackup,updateCash,openDB,readBook,scopeBook,writeBook,transitionTrip,deleteTrip} from './storage.js?v=3.0';
-import {categories,methods,statuses,modes,initial,yen,rateOK,sum,even,refundShares,settlement,settlementParts,categoryOf,refundRequested,currencies,roundShare,validRecord,validState,validBook,validTrip,travelerCount,legacyTrip,threshold,feeAmount,baseCurrency,recordCurrency,japanPurchase,moneyUnits,baseAmount,settlementRate} from './model.js?v=3.0';
+import {summary} from "./budget.js?v=3.1";
+import {priorBackup,updateCash,openDB,readBook,scopeBook,writeBook,transitionTrip,deleteTrip} from './storage.js?v=3.1';
+import {categories,methods,statuses,modes,initial,yen,rateOK,sum,even,refundShares,settlement,settlementParts,categoryOf,refundRequested,currencies,roundShare,validRecord,validState,validBook,validTrip,travelerCount,legacyTrip,threshold,feeAmount,baseCurrency,recordCurrency,japanPurchase,moneyUnits,baseAmount,settlementRate,calculateEntryAmounts,entryTaxDefaults} from './model.js?v=3.1';
 
 const $ = (s, root=document) => root.querySelector(s);
 const app = $('#app');
@@ -88,6 +88,7 @@ const amountInput = 'type="number" min="0" step="any" inputmode="decimal"';
 const major = (amount,currency) => amount==null?'':amount/moneyUnits(currency);
 const formatMinor = (amount,currency) => currencyAmount(major(amount,currency),currency);
 const recordMoney = (record,amount) => formatMinor(amount,recordCurrency(record));
+const storeLabel = record => esc(record.store.trim() || '未填店家');
 function minorAmount(form,name,currency){
   const n=num(form,name);
   if(n===null)return null;
@@ -295,7 +296,7 @@ function entryView() {
       <section class="card grid">
         ${label('日期',input('date',r?.date??dateNow(),'type="date" required'))}
         ${label('付款方式',select('payment',methods,r?.payment))}
-        ${label('店家',input('store',r?.store,'list="shop-list" required maxlength="100" placeholder="選擇或輸入店家"')+`<datalist id="shop-list">${state.stores.map(s=>option(s.name)).join('')}</datalist>`)}
+        ${label('店家（選填）',input('store',r?.store,'list="shop-list" maxlength="100" placeholder="可留白或輸入店家"')+`<datalist id="shop-list">${state.stores.map(s=>option(s.name)).join('')}</datalist>`)}
         ${label('科目',select('category',categories,r?categoryOf(r):'其他'))}
         <details class="full"><summary>分店及備註</summary><div class="grid">${label('分店（選填）',input('branch',r?.branch,'maxlength="100" placeholder="例：道頓堀店"'))}
         ${label('備註',input('note',r?.note,'maxlength="500"'), 'full')}</div></details>
@@ -306,9 +307,13 @@ function entryView() {
         <div class="full" id="japan-purchase">${check('japanPurchase','在日本消費',isJapan)}</div>
         <div id="tax-toggle" class="full">${check('taxRequested','是否申請退稅',Boolean(r && refundRequested(r)))}</div>
         ${label('輸入方式','<select name="amountMode"><option value="auto">未稅＋自算稅金</option><option value="tax">未稅＋收據稅金</option><option value="total">實際含稅總額</option></select>','full')}
-        ${label('未稅金額',input('net',major(r?.net,currency),amountInput))}
-        ${label('收據稅金（可選填）',input('tax',r?.tax===0&&!isJapan?'':major(r?.tax,currency),amountInput))}
-        ${label('含稅總額',input('total',major(r?.total,currency),amountInput))}
+        ${label('未稅金額（必填）',input('net',major(r?.net,currency),amountInput))}
+        ${label('含稅總額（必填）',input('total',major(r?.total,currency),amountInput))}
+        <div class="full grid" id="tax-settings">
+          ${label('日本消費稅率','<select name="taxRate"><option value="10">10%</option><option value="8">8%</option></select>')}
+          ${check('manualTax','手動修正收據稅金')}
+        </div>
+        ${label('<span id="tax-field-label">收據稅金</span>',input('tax',r?.tax===0&&!isJapan?'':major(r?.tax,currency),amountInput))}
         <div class="full" id="entry-rate">${label('本筆匯率（1 單位消費幣別折合台幣，選填）',input('entryRate',r?.rate?.value,rateInput))}</div>
         <p class="full muted" id="entry-rate-hint"></p>
       </section>
@@ -339,6 +344,9 @@ function entryView() {
     </form>`;
   const form=$('#entry-form');
   field(form,'amountMode').value=r?.input??(isJapan?'auto':'total');
+  const taxDefaults=entryTaxDefaults(r,isJapan);
+  field(form,'taxRate').value=String(taxDefaults.rate);
+  field(form,'manualTax').checked=taxDefaults.manual;
   field(form,'entryCurrency').disabled=hasRefund || Boolean(r?.reconciliation);
   field(form,'japanPurchase').disabled=hasRefund;
   form.record=r;
@@ -351,9 +359,15 @@ function entryView() {
     const name=event.target.name;
     if(name==='entryCurrency'){
       field(form,'entryRate').value='';
+      field(form,'tax').value='';
+      field(form,'manualTax').checked=false;
       field(form,'japanPurchase').checked=value(form,'entryCurrency')==='JPY';
       field(form,'amountMode').value=value(form,'entryCurrency')==='JPY'?'auto':'total';
       form.currencyChanged=true;
+    }
+    if(name==='japanPurchase'){
+      field(form,'tax').value='';
+      field(form,'manualTax').checked=false;
     }
     if(name==='category')field(form,'taxRequested').checked=false;
     if(name==='store'){
@@ -394,13 +408,8 @@ function entryRates(form,currency){
 }
 function amounts(f) {
   const currency=value(f,'entryCurrency'), japanese=currency==='JPY' && marked(f,'japanPurchase');
-  const input=value(f,'amountMode'), enteredNet=minorAmount(f,'net',currency), enteredTax=minorAmount(f,'tax',currency);
-  if(input==='total') {
-    const total=minorAmount(f,'total',currency)??0, tax=enteredTax??(japanese?Math.round(total/11):0);
-    return {input,net:total-tax,tax,total};
-  }
-  const net=enteredNet??0, tax=input==='auto'?Math.round(net*.1):enteredTax??0;
-  return {input,net,tax,total:net+tax};
+  return calculateEntryAmounts(value(f,'amountMode'),minorAmount(f,'net',currency),minorAmount(f,'total',currency),
+    minorAmount(f,'tax',currency),japanese,num(f,'taxRate'),marked(f,'manualTax'));
 }
 function selectedMembers(f){
   return state.names.map((_,i)=>marked(f,'member'+i));
@@ -432,14 +441,25 @@ function previewEntry(f) {
   field(f,'net').required=a.input!=='total';
   field(f,'total').closest('label').hidden=a.input!=='total';
   field(f,'total').required=a.input==='total';
-  field(f,'tax').closest('label').hidden=a.input==='auto';
-  field(f,'tax').required=japanese && a.input==='tax';
-  for (const name of ['net','tax','total']) field(f,name).disabled=field(f,name).closest('label').hidden;
+  for(const name of ['net','total']){
+    field(f,name).min=String(1/moneyUnits(currency));
+    field(f,name).disabled=field(f,name).closest('label').hidden;
+  }
+  const taxSettings=japanese && a.input!=='tax';
+  const automatic=taxSettings && !marked(f,'manualTax');
+  $('#tax-settings').hidden=!taxSettings;
+  field(f,'taxRate').disabled=!taxSettings || !automatic;
+  field(f,'manualTax').disabled=!taxSettings;
+  const taxField=field(f,'tax');
+  taxField.readOnly=automatic;
+  taxField.required=japanese && !automatic;
+  if(automatic)taxField.value=yen(a.tax)?String(major(a.tax,currency)):'';
+  $('#tax-field-label').textContent=automatic?'收據稅金（自動計算）':japanese?'收據稅金（手動修正）':'收據稅金（選填）';
   $('#conversion-label').textContent='折合台幣';
   $('#yen-preview').textContent=Number.isFinite(a.total)?formatMinor(a.total,currency):'—';
   $('#nt-preview').textContent=rate&&Number.isFinite(a.total)?nt(major(a.total,currency)*rate.value):'—';
   $('#tax-hint').textContent=`未稅 ${formatMinor(a.net,currency)} · 稅金 ${formatMinor(a.tax,currency)}`+
-    (a.input==='auto'?' · 按 10% 估算；混合 8%／10% 的藥妝請依收據修正。':japanese&&a.input==='total'&&num(f,'tax')===null?' · 稅金由含稅額按 10% 反推估算，可填收據稅金。':'');
+    (automatic?` · 按 ${num(f,'taxRate')}% 自動估算；若與收據不同，可勾選手動修正。`:japanese?' · 依收據輸入實際稅金。':'');
   if(!field(f,'shared'))return;
   const on=marked(f,'shared'), controls=$('#share-options');
   controls.hidden=!on;
@@ -483,6 +503,13 @@ async function saveEntry(f,old) {
     const a=amounts(f), store=value(f,'store'), category=value(f,'category');
     const currency=value(f,'entryCurrency');
     const inJapan=currency==='JPY' && marked(f,'japanPurchase');
+    const entered=minorAmount(f,a.input==='total'?'total':'net',currency);
+    if(!yen(entered) || entered<=0 || !yen(a.total) || !yen(a.net) || !yen(a.tax) || a.total<=0){
+      setError(f,'請輸入大於 0 的有效消費金額，稅金不得超過總額，並確認幣別小數位數。');return;
+    }
+    if(inJapan && (a.input==='tax'||marked(f,'manualTax')) && minorAmount(f,'tax',currency)===null){
+      setError(f,'請輸入收據稅金（無稅請填 0）。');return;
+    }
     const taxRequested=inJapan && category==='購物' && marked(f,'taxRequested');
     const {rate,baseFx}=entryRates(f,currency);
     if(currency!==baseCurrency(state.trip) && baseFx===undefined){
@@ -512,13 +539,15 @@ async function saveEntry(f,old) {
     const r={...old,...a,...shareFields,tripId:state.trip.id,id:old?.id??crypto.randomUUID(),date:value(f,'date'),
       store,branch:value(f,'branch'),note:value(f,'note'),category,payment:value(f,'payment'),
       food:category==='餐飲',entryCurrency:currency,japanPurchase:inJapan,baseFx,taxRequested,rate:rate??null,photo:f.photo,
+      taxRate:inJapan&&a.input!=='tax'?num(f,'taxRate'):undefined,
+      taxManual:inJapan&&a.input!=='tax'?marked(f,'manualTax'):undefined,
       legacyCategory:old?.legacyCategory??(old && old.category!==category?old.category:undefined),
       status:old && old.status!==statuses[3]?old.status:taxRequested?statuses[0]:statuses[3],
       method:old?.method??profile?.method??'',agency:old?.agency??profile?.agency??'',
       fee:old?old.fee:profile?.fee??null,basis:old?.basis??profile?.basis??'tax',actual:old?.actual??null
     };
     if(!validRecord(r,state.names.length)){
-      setError(f,'請檢查店名、金額及分攤。已入帳退稅須小於或等於本筆稅金。');return;
+      setError(f,'請檢查金額及分攤。已入帳退稅須小於或等於本筆稅金。');return;
     }
     await commit(state,{record:r});
     go('list');toast(old?'已儲存修改':'已新增記帳');
@@ -533,7 +562,7 @@ function listView() {
     const query=$('#query').value.trim().toLowerCase();
     const records=order(state.records).filter(r=>[r.store,r.date,r.category,r.branch,r.note,r.payment,categoryOf(r)].join(' ').toLowerCase().includes(query));
     $('#records').innerHTML=records.length?records.map(r=>`<article class="card">
-      <div class="row"><div><h3>${esc(r.store)} ${esc(r.branch)}</h3><p class="muted">${r.date} · ${categoryOf(r)} · ${r.payment}</p></div>
+      <div class="row"><div><h3>${storeLabel(r)} ${esc(r.branch)}</h3><p class="muted">${r.date} · ${categoryOf(r)} · ${r.payment}</p></div>
       <div class="right"><div class="amount">${recordMoney(r,r.total)}</div><small>${r.rate?'折合 '+nt(major(r.total,recordCurrency(r))*r.rate.value):'台幣 —'}</small></div></div>
       <p class="muted">${travelerCount(state.trip)>1?(r.mode?esc(state.names[r.payer])+'付款 · '+r.mode:'個人支出'):''}${r.note?' · '+esc(r.note):''}</p>
       <details><summary>查看金額與收據</summary>${r.posted!=null?'<p>實際入帳 '+nt(r.posted)+' '+esc(r.postedDate)+'</p>':''}<p class="muted">未稅 ${recordMoney(r,r.net)} · 稅金 ${recordMoney(r,r.tax)} · ${esc(rateText(r.rate,recordCurrency(r)))}</p>${r.photo?`<img class="receipt" loading="lazy" alt="收據照片" src="${r.photo}">`:''}</details>
@@ -572,7 +601,7 @@ function refundView() {
       const subtotal=threshold(r,state.records);
       const fee=feeAmount(r);
       const qualified=subtotal!==null && subtotal>=5000;
-      return `<article class="card"><div class="row"><div><h3>${esc(r.store)} ${esc(r.branch)}</h3><small>${r.date} · ${r.method||'退稅方式待選'}</small></div><span class="pill">${r.status}</span></div>
+      return `<article class="card"><div class="row"><div><h3>${storeLabel(r)} ${esc(r.branch)}</h3><small>${r.date} · ${r.method||'退稅方式待選'}</small></div><span class="pill">${r.status}</span></div>
         ${r.status===statuses[3]?'':`<p class="muted divider">${qualified?'達金額門檻參考':'資格待確認'} · 估計稅額 ${money(r.tax)} · 手續費 ${fee===null?'待確認':money(fee)} · 預估淨額 ${fee===null||!qualified?'待確認':refundAmount(Math.max(0,r.tax-fee),r.rate)}</p>`}
         ${r.actual===null?'':`<p class="amount">已入帳 ${refundAmount(r.actual,r.rate)}</p>`}
         ${button(state.trip.archived?'查閱退稅':'編輯退稅','refund:'+esc(r.id))}</article>`;
@@ -583,7 +612,7 @@ function refundForm(r) {
   const subtotal=threshold(r,state.records);
   const eligible=subtotal!==null && subtotal>=5000;
   const options=state.agencies.filter(a=>a.fee!==null && a.method && (a.name!=='PPIH（唐吉訶德）'||r.store==='唐吉訶德'));
-  app.innerHTML=`<div class="row"><div><h1>${readonly?'查閱退稅':'編輯退稅'}</h1><p>${esc(r.store)} ${esc(r.branch)} · ${r.date}</p></div>${button('返回','show-refunds')}</div>
+  app.innerHTML=`<div class="row"><div><h1>${readonly?'查閱退稅':'編輯退稅'}</h1><p>${storeLabel(r)} ${esc(r.branch)} · ${r.date}</p></div>${button('返回','show-refunds')}</div>
     <p class="muted">${r.food?'餐飲或在日消費，不適用。':subtotal===null?'此筆日期不在新制適用範圍。':`未稅合計參考 ${money(subtotal)} · ${eligible?'達金額門檻，資格以店家及海關確認為準':'門檻待確認'}`}</p>
     <form id="refund-form"><fieldset class="card grid" ${readonly?'disabled':''}>
       ${label('退稅狀態',select('status',r.food?[statuses[3]]:statuses,r.status))}
@@ -659,7 +688,7 @@ function splitView(){
     <h2>分攤明細</h2>${grouped.map(r=>{
       const refund=r.include && r.status===statuses[2]?r.actual:0;
       const parts=hasRate?settlementParts(r,rate(r),moneyUnits(currency)):null;
-      return `<details class="card"><summary>${esc(r.store)} · ${r.date} · ${recordMoney(r,r.total-refund)}</summary>
+      return `<details class="card"><summary>${storeLabel(r)} · ${r.date} · ${recordMoney(r,r.total-refund)}</summary>
         <p>原支出 ${recordMoney(r,r.total)} · 納入已退 ${recordMoney(r,refund)}</p>
         <p>付款人 ${esc(state.names[r.payer])}</p>
         ${r.shares.map((n,i)=>n||r.members?.[i]?`<p class="muted">${esc(state.names[i])} · 記帳分攤 ${recordMoney(r,n)}
@@ -791,7 +820,7 @@ async function action(raw) {
     }
     case 'delete': {
       const r=state.records.find(r=>r.id===id);
-      if(!r || !confirm(`確定刪除「${r.store}」${recordMoney(r,r.total)} 的記帳、照片與分攤？`))break;
+      if(!r || !confirm(`確定刪除「${r.store || '未填店家'}」${recordMoney(r,r.total)} 的記帳、照片與分攤？`))break;
       pending=true;
       try {await commit(state,{remove:id});render();toast('已刪除紀錄');}
       finally {pending=false;}

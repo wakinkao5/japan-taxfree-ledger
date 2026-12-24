@@ -38,6 +38,27 @@ export const initial = () => ({
   records:[], rate:null
 });
 export const yen = n => Number.isSafeInteger(n) && n>=0 && n<=100000000;
+// Amounts are stored in minor currency units; tax rounding is to the nearest unit.
+export function calculateEntryAmounts(input, netValue, totalValue, receiptTax, japanese, taxRate=10, manualTax=false) {
+  const auto = japanese && input!=='tax' && !manualTax;
+  const rate = taxRate===8?8:10;
+  if(input==='total'){
+    const total=totalValue??0;
+    const tax=auto?Math.round(total*rate/(100+rate)):receiptTax??0;
+    return {input,net:total-tax,tax,total};
+  }
+  const net=netValue??0;
+  const tax=auto?Math.round(net*rate/100):receiptTax??0;
+  return {input,net,tax,total:net+tax};
+}
+export function entryTaxDefaults(record,japanese) {
+  const rate=record?.taxRate===8?8:10;
+  if(!record || !japanese || record.input==='tax')return {rate,manual:false};
+  const matches = r => calculateEntryAmounts(record.input,record.net,record.total,null,true,r,false).tax===record.tax;
+  // Old receipts have no tax settings; retain their exact recorded tax on editing.
+  if(record.taxRate===undefined && !matches(10) && matches(8))return {rate:8,manual:false};
+  return {rate,manual:record.taxManual===true || !matches(rate)};
+}
 export const rateOK = n => Number.isFinite(n) && n>0 && n<=100;
 export const feeOK = n => n===null || (Number.isFinite(n) && n>=0 && n<=100);
 export const sum = a => a.reduce((x,y)=>x+y,0);
@@ -116,11 +137,13 @@ const unique = items => new Set(items).size===items.length;
 const isoDate = s => typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s;
 export function validRecord(r, count) {
   const person=n=>Number.isInteger(n) && n>=0 && n<count;
-  if (!r || !nameOK(r.id) || !isoDate(r.date) || !nameOK(r.store) || !isText(r.branch) || !isText(r.note,500) || ![...categories,...oldCategories].includes(r.category) || !methods.includes(r.payment) || typeof r.food!=='boolean') return false;
+  if (!r || !nameOK(r.id) || !isoDate(r.date) || !isText(r.store) || !isText(r.branch) || !isText(r.note,500) || ![...categories,...oldCategories].includes(r.category) || !methods.includes(r.payment) || typeof r.food!=='boolean') return false;
   if (![r.total,r.net,r.tax].every(yen) || !r.total || r.net+r.tax!==r.total || !['auto','tax','total'].includes(r.input) || (r.rate!=null && !rateData(r.rate))) return false;
   if (!(r.photo===null || (typeof r.photo==='string' && r.photo.length<=2500000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(r.photo)))) return false;
   if(r.posted!=null && !yen(r.posted) || r.postedDate && !isoDate(r.postedDate) || r.receivedDate && !isoDate(r.receivedDate))return false;
   if(r.taxRequested!==undefined && typeof r.taxRequested!=='boolean')return false;
+  if(r.taxRate!==undefined && ![8,10].includes(r.taxRate))return false;
+  if(r.taxManual!==undefined && typeof r.taxManual!=='boolean')return false;
   if(r.roundHundred!==undefined && typeof r.roundHundred!=='boolean')return false;
   if(r.splitCount!==undefined && (!Number.isSafeInteger(r.splitCount) || r.splitCount<2 || r.splitCount!==r.members?.filter(Boolean).length))return false;
   if(r.entryCurrency!==undefined && !currencies.includes(r.entryCurrency))return false;
@@ -171,7 +194,7 @@ export function validBook(book) {
 }
 export function threshold(record, records) {
   if (!refundRequested(record) || record.food || record.date<'2026-11-01') return null;
-  const group = record.branch
+  const group = record.store.trim() && record.branch.trim()
     ? records.filter(r=>r.date===record.date && r.store===record.store && r.branch===record.branch && refundRequested(r) && !r.food && r.status!==statuses[3])
     : [record];
   return sum(group.map(r=>r.net));
