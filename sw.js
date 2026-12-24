@@ -1,6 +1,6 @@
 const scope = self.registration.scope;
-const name = 'japan-taxfree-ledger-' + scope + '-3.1';
-const assets = ['./','./style.css?v=2.3','./app.js?v=3.1','./model.js?v=3.1','./storage.js?v=3.1','./budget.js?v=3.1','./travel-banner-v21.webp','./app.webmanifest','./icon-192.png','./icon-512.png'];
+const name = 'japan-taxfree-ledger-' + scope + '-3.2';
+const assets = ['./','./style.css?v=2.3','./app.js?v=3.2','./model.js?v=3.2','./storage.js?v=3.2','./budget.js?v=3.2','./travel-banner-v21.webp','./app.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(name);
   await cache.addAll(assets.map(asset => new Request(new URL(asset, scope), {cache:'reload'})));

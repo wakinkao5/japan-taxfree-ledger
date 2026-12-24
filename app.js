@@ -1,6 +1,6 @@
-import {summary} from "./budget.js?v=3.1";
-import {priorBackup,updateCash,openDB,readBook,scopeBook,writeBook,transitionTrip,deleteTrip} from './storage.js?v=3.1';
-import {categories,methods,statuses,modes,initial,yen,rateOK,sum,even,refundShares,settlement,settlementParts,categoryOf,refundRequested,currencies,roundShare,validRecord,validState,validBook,validTrip,travelerCount,legacyTrip,threshold,feeAmount,baseCurrency,recordCurrency,japanPurchase,moneyUnits,baseAmount,settlementRate,calculateEntryAmounts,entryTaxDefaults} from './model.js?v=3.1';
+import {summary} from "./budget.js?v=3.2";
+import {priorBackup,updateCash,openDB,readBook,scopeBook,writeBook,transitionTrip,deleteTrip} from './storage.js?v=3.2';
+import {categories,methods,statuses,modes,initial,yen,rateOK,sum,even,refundShares,settlement,settlementParts,categoryOf,refundRequested,currencies,roundShare,validRecord,validState,validBook,validTrip,travelerCount,legacyTrip,threshold,feeAmount,baseCurrency,recordCurrency,japanPurchase,moneyUnits,baseAmount,settlementRate,calculateEntryAmounts,entryTaxDefaults,budgetCategories,groupedBudgets,budgetActuals,expenseSubtotal} from './model.js?v=3.2';
 
 const $ = (s, root=document) => root.querySelector(s);
 const app = $('#app');
@@ -298,8 +298,8 @@ function entryView() {
         ${label('付款方式',select('payment',methods,r?.payment))}
         ${label('店家（選填）',input('store',r?.store,'list="shop-list" maxlength="100" placeholder="可留白或輸入店家"')+`<datalist id="shop-list">${state.stores.map(s=>option(s.name)).join('')}</datalist>`)}
         ${label('科目',select('category',categories,r?categoryOf(r):'其他'))}
-        <details class="full"><summary>分店及備註</summary><div class="grid">${label('分店（選填）',input('branch',r?.branch,'maxlength="100" placeholder="例：道頓堀店"'))}
-        ${label('備註',input('note',r?.note,'maxlength="500"'), 'full')}</div></details>
+        ${label('備註（選填）',input('note',r?.note,'maxlength="500" placeholder="可留白，例如午餐、伴手禮"'), 'full')}
+        <details class="full"${r?.branch?' open':''}><summary>分店（選填）</summary><div class="grid">${label('分店',input('branch',r?.branch,'maxlength="100" placeholder="例：道頓堀店"'),'full')}</div></details>
       </section>
       <section class="card grid">
         <h2 class="full">支出金額</h2>
@@ -556,21 +556,19 @@ async function saveEntry(f,old) {
 }
 
 function listView() {
+  const {total,twd}=expenseSubtotal(state.trip,state.records);
+  const currency=baseCurrency(state.trip);
   app.innerHTML=`<div class="row"><div><h1>記帳明細</h1><p class="muted">${state.records.length} 筆紀錄</p></div>${state.trip.archived?'':button('新增記帳','new','primary')}</div>
-    ${label('查詢店家、日期、分類或備註',input('query','','id="query" type="search" placeholder="輸入關鍵字"'))}<div id="records"></div>`;
-  function show() {
-    const query=$('#query').value.trim().toLowerCase();
-    const records=order(state.records).filter(r=>[r.store,r.date,r.category,r.branch,r.note,r.payment,categoryOf(r)].join(' ').toLowerCase().includes(query));
+    <div class="hero" aria-label="累計消費小計"><div><small>累計消費小計</small><strong>${formatMinor(total,currency)}</strong></div>
+    ${currency==='TWD'?'':`<div class="right"><small>折合台幣</small><strong>${twd===null?'—':nt(twd)}</strong>${twd===null?'<small>尚有支出未設定匯率</small>':''}</div>`}</div><div id="records"></div>`;
+    const records=order(state.records);
     $('#records').innerHTML=records.length?records.map(r=>`<article class="card">
       <div class="row"><div><h3>${storeLabel(r)} ${esc(r.branch)}</h3><p class="muted">${r.date} · ${categoryOf(r)} · ${r.payment}</p></div>
       <div class="right"><div class="amount">${recordMoney(r,r.total)}</div><small>${r.rate?'折合 '+nt(major(r.total,recordCurrency(r))*r.rate.value):'台幣 —'}</small></div></div>
       <p class="muted">${travelerCount(state.trip)>1?(r.mode?esc(state.names[r.payer])+'付款 · '+r.mode:'個人支出'):''}${r.note?' · '+esc(r.note):''}</p>
       <details><summary>查看金額與收據</summary>${r.posted!=null?'<p>實際入帳 '+nt(r.posted)+' '+esc(r.postedDate)+'</p>':''}<p class="muted">未稅 ${recordMoney(r,r.net)} · 稅金 ${recordMoney(r,r.tax)} · ${esc(rateText(r.rate,recordCurrency(r)))}</p>${r.photo?`<img class="receipt" loading="lazy" alt="收據照片" src="${r.photo}">`:''}</details>
       <div class="actions divider"> ${state.trip.archived?(refundRequested(r)||historicalRefund(r)?button('查閱退稅','refund:'+esc(r.id)):''):button('修改','edit:'+esc(r.id))+(refundRequested(r)||historicalRefund(r)?button('退稅','refund:'+esc(r.id)):'')+button('刪除','delete:'+esc(r.id),'danger')}</div>
-    </article>`).join(''):empty(query?'找不到符合條件的紀錄。':'帳本目前沒有支出。');
-  }
-  $('#query').oninput=show;
-  show();
+    </article>`).join(''):empty('帳本目前沒有支出。');
 }
 const official=`<details class="card"><summary>關西國際機場退稅流程</summary>
   <p>2026 年 11 月 1 日起，在免稅店出示護照並先付含稅價。同一店鋪、同一天合格商品未稅合計滿 ¥5,000；全為 10% 稅率時相當於含稅 ¥5,500。分店請填一致的名稱，方便帳本合計。</p>
@@ -857,35 +855,34 @@ try {
 
 function categoryBudgetTable(trip,records){
   const currency=baseCurrency(trip), display=n=>formatMinor(n,currency);
-  const actual=Object.fromEntries(categories.map(c=>[c,0]));
-  for(const record of records)actual[categoryOf(record)]+=baseAmount(record);
+  const actual=budgetActuals(records), budgets=groupedBudgets(trip.categoryBudgets);
   return `<section class="card"><h2>分類預算比較（${currency}）</h2>
     <table class="budget-table"><thead><tr><th scope="col">科目</th><th scope="col">預算</th><th scope="col">實際支出</th><th scope="col">差異（百分比）</th></tr></thead><tbody>
-    ${categories.map(c=>{
-      const budget=trip.categoryBudgets?.[c], spent=actual[c], diff=spent-budget;
+    ${budgetCategories.map(c=>{
+      const budget=budgets[c], spent=actual[c], diff=spent-budget;
       const ratio=budget>0?'（'+(Math.abs(diff)/budget*100).toLocaleString('zh-TW',{maximumFractionDigits:1})+'%）':'';
       const kind=diff>0?'over':diff<0?'under':'equal';
       const status=diff>0?'超支':diff<0?'節約':'符合預算';
       return `<tr><th scope="row">${c}</th><td>${budget==null?'—':display(budget)}</td><td>${display(spent)}</td>
         <td class="${budget==null?'':kind}">${budget==null?'—':status+(diff?display(Math.abs(diff)):'')+ratio}</td></tr>`;
-    }).join('')}</tbody></table></section>`;
+    }).join('')}<tr><th scope="row">合計</th><td>${Object.keys(budgets).length?display(sum(Object.values(budgets))):'—'}</td><td><strong>${display(sum(Object.values(actual)))}</strong></td><td>—</td></tr></tbody></table></section>`;
 }
 function categoryBudgetForm(trip){
   return `<details class="card"><summary>設定分類預算（選填）</summary><form id="category-budget-form" class="grid">
-    ${label('科目',select('category',categories,categories[0]))}
-    ${label('預算（'+baseCurrency(trip)+'）',input('amount',major(trip.categoryBudgets?.[categories[0]],baseCurrency(trip)),amountInput+' placeholder="留空為未設定"'))}
+    ${label('科目',select('category',budgetCategories,budgetCategories[0]))}
+    ${label('預算（'+baseCurrency(trip)+'）',input('amount',major(groupedBudgets(trip.categoryBudgets)[budgetCategories[0]],baseCurrency(trip)),amountInput+' placeholder="留空為未設定"'))}
     <div class="actions full"><button type="submit" class="primary">儲存此科目</button></div>
     ${errorBox}
     </form></details>`;
 }
 function bindCategoryBudget(trip){
   const form=$('#category-budget-form');
-  field(form,'category').onchange=()=>{field(form,'amount').value=major(trip.categoryBudgets?.[value(form,'category')],baseCurrency(trip));};
+  field(form,'category').onchange=()=>{field(form,'amount').value=major(groupedBudgets(trip.categoryBudgets)[value(form,'category')],baseCurrency(trip));};
   form.onsubmit=async e=>{
     e.preventDefault();
     if(pending)return;
     const category=value(form,'category'), amount=minorAmount(form,'amount',baseCurrency(trip));
-    if(!categories.includes(category) || (amount!==null && !yen(amount)))return;
+    if(!budgetCategories.includes(category) || (amount!==null && !yen(amount)))return;
     pending=true;
     try{
       await commit(state,{categoryBudget:{tripId:trip.id,category,amount}});

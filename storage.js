@@ -1,5 +1,5 @@
-import {summary} from './budget.js?v=3.1';
-import {initial,legacyTrip,validTripLock,baseCurrency,recordCurrency,baseAmount} from './model.js?v=3.1';
+import {summary} from './budget.js?v=3.2';
+import {initial,legacyTrip,validTripLock,baseCurrency,recordCurrency,baseAmount,updatedBudgetGroup} from './model.js?v=3.2';
 
 export function openDB() {
   return new Promise((resolve,reject)=>{
@@ -79,9 +79,9 @@ export function writeBook(db,updated,change) {
       req.onsuccess=()=>{
         const trip=req.result;
         if(!trip || trip.archived){tx.abort();return;}
-        const categoryBudgets={...trip.categoryBudgets};
-        if(amount===null)delete categoryBudgets[category];
-        else categoryBudgets[category]=amount;
+        let categoryBudgets;
+        try{categoryBudgets=updatedBudgetGroup(trip.categoryBudgets,category,amount);}
+        catch{tx.abort();return;}
         trips.put({...trip,categoryBudgets});
       };
     }

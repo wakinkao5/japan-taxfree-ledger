@@ -1,4 +1,41 @@
 export const categories = ['機票','住宿','交通','餐飲','購物','景點門票','旅遊保險','網路通訊','其他'];
+export const budgetCategories = ['機票','住宿','網路通訊','零用金'];
+const budgetCategory = category => ['機票','住宿','網路通訊'].includes(category)?category:'零用金';
+export const budgetCategoryOf = record => budgetCategory(categoryOf(record));
+// Preserve existing category budgets, combining older detailed entries into the four budget groups.
+export function groupedBudgets(budgets={}){
+  const grouped={};
+  for(const [category,amount] of Object.entries(budgets)){
+    const group=budgetCategory(category);
+    grouped[group]=(grouped[group]??0)+amount;
+  }
+  return grouped;
+}
+export function budgetActuals(records){
+  const grouped=Object.fromEntries(budgetCategories.map(category=>[category,0]));
+  for(const record of records)grouped[budgetCategoryOf(record)]+=baseAmount(record);
+  return grouped;
+}
+// Only when the user changes a group, replace that group's old budget entries.
+export function updatedBudgetGroup(budgets,category,amount){
+  if(!budgetCategories.includes(category) || (amount!==null && !yen(amount)))throw Error('Invalid budget group');
+  const next=Object.fromEntries(Object.entries(budgets??{}).filter(([key])=>budgetCategory(key)!==category));
+  if(amount!==null)next[category]=amount;
+  return next;
+}
+export function expenseSubtotal(trip,records){
+  let total=0,twd=0,complete=true;
+  for(const record of records){
+    const base=baseAmount(record);
+    total+=base;
+    if(recordCurrency(record)==='TWD')twd+=record.total;
+    else if(rateOK(record.rate?.value))twd+=record.total/moneyUnits(recordCurrency(record))*record.rate.value;
+    else if(baseCurrency(trip)==='TWD')twd+=base;
+    else if(rateOK(trip.fixedRate))twd+=base/moneyUnits(baseCurrency(trip))*trip.fixedRate;
+    else if(base!==0)complete=false;
+  }
+  return {total,twd:complete?twd:null};
+}
 const oldCategories = ['藥妝','服飾'];
 export const categoryOf = r => r.food && r.taxRequested===undefined ? '餐飲' : oldCategories.includes(r.category) ? '購物' : r.category;
 export const refundRequested = r => japanPurchase(r) && (r.taxRequested ?? (!r.food && r.status!==statuses[3]));
@@ -176,7 +213,7 @@ export function validTrip(t) {
     (t.lock===undefined || validTripLock(t.lock)) && typeof t.split==='boolean' && typeof t.archived==='boolean' &&
     (t.currency===undefined || currencies.includes(t.currency)) && currencies.includes(baseCurrency(t)) &&
     (t.fixedRate==null||rateOK(t.fixedRate)) && (t.foreignRate==null||(Number.isFinite(t.foreignRate)&&t.foreignRate>0&&t.foreignRate<=1000000)) &&
-    (t.categoryBudgets===undefined || Object.entries(t.categoryBudgets).every(([category,amount])=>categories.includes(category)&&yen(amount))) &&
+    (t.categoryBudgets===undefined || Object.entries(t.categoryBudgets).every(([category,amount])=>[...categories,'零用金'].includes(category)&&yen(amount))) &&
     [t.budget,t.opening].every(v=>v==null||yen(v)) && (t.cashRate==null||rateOK(t.cashRate)) &&
     (t.memberIds===undefined||(Array.isArray(t.memberIds)&&t.memberIds.length===t.names.length&&t.memberIds.every(nameOK)&&unique(t.memberIds))) &&
     (t.movements===undefined||(Array.isArray(t.movements)&&t.movements.every(m=>m&&nameOK(m.id)&&isoDate(m.date)&&yen(Math.abs(m.amount))&&nameOK(m.kind)))) &&
