@@ -66,7 +66,7 @@ function render() {
   const nav=$('#trip-navigation');
   nav.hidden=!inTrip;
   nav.innerHTML=inTrip?[
-    ['overview','專案首頁'],['entry','記帳'],['list','明細'],['refund','退稅'],['budget','預算'],['split','旅遊分攤']
+    ['overview','專案首頁'],['entry','記帳'],['list','明細'],['refund','退稅'],['budget','預算'],['subtotal','小計'],['split','旅遊分攤']
   ].filter(([id])=>(id!=='entry'||!state.trip.archived)&&(id!=='split'||travelerCount(state.trip)>1))
    .map(([id,title])=>`<button data-page="${id}">${title}</button>`).join(''):'';
 
@@ -74,7 +74,7 @@ function render() {
     if(b.dataset.page===page)b.setAttribute('aria-current','page');
     else b.removeAttribute('aria-current');
   });
-  const views={trips:tripsView,overview:overviewView,quick:quickView,entry:entryView,list:listView,refund:refundView,split:splitView,budget:budgetView,settings:settingsView};
+  const views={trips:tripsView,overview:overviewView,quick:quickView,entry:entryView,list:listView,refund:refundView,split:splitView,budget:budgetView,subtotal:subtotalView,settings:settingsView};
   views[page]();
 }
 const rateData = (value,source)=>rateOK(value)?{value,time:new Date().toISOString(),source}:null;
@@ -575,20 +575,80 @@ async function saveEntry(f,old) {
   finally {pending=false;submit.disabled=false;}
 }
 
+// Subtotals use the same recorded exchange-rate calculation as the existing ledger.
+function expenseGroups(records){
+  const groups=new Map();
+  for(const r of records){
+    if(!groups.has(r.date))groups.set(r.date,[]);
+    groups.get(r.date).push(r);
+  }
+  return groups;
+}
+function subtotalDates(trip,groups){
+  const dates=[...groups.keys()].sort();
+  const start=trip.start||dates[0]||trip.end;
+  const end=trip.end||dates.at(-1)||start;
+  const all=new Set(dates);
+  const from=Date.parse(start+'T00:00:00Z'),to=Date.parse(end+'T00:00:00Z');
+  const days=(to-from)/86400000+1;
+  // Invalid/reversed/exceptionally long date ranges still show every recorded date.
+  if(Number.isFinite(days)&&days>0&&days<=3660){
+    for(let i=0;i<days;i++)all.add(new Date(from+i*86400000).toISOString().slice(0,10));
+  }
+  return [...all].sort();
+}
+const dayLabel=date=>{
+  const day=new Date(date+'T00:00:00Z').getUTCDay();
+  return date.slice(5).replace('-','/')+'（'+'日一二三四五六'[day]+'）';
+};
+const subtotalMoney=(total,currency)=>formatMinor(total,currency);
+function subtotalHero(trip,records,label='旅程累計消費'){
+  const {total,twd}=expenseSubtotal(trip,records),currency=baseCurrency(trip);
+  return `<div class="hero subtotal-hero" aria-label="${label}"><div><small>${label}</small><strong class="single-money">${subtotalMoney(total,currency)}</strong></div>
+    ${currency==='TWD'?'':`<div class="right"><small>折合台幣</small><strong class="single-money">${twd===null?'—':nt(twd)}</strong>${twd===null?'<small>尚有支出未設定匯率</small>':''}</div>`}</div>`;
+}
+function subtotalView(){
+  const trip=state.trip,records=state.records,currency=baseCurrency(trip),groups=expenseGroups(records);
+  const dates=subtotalDates(trip,groups);
+  const categoryRows=budgetCategories.map(category=>{
+    const totals=expenseSubtotal(trip,records.filter(r=>budgetCategoryOf(r)===category));
+    return {label:category==='零用金'?'零用金（現金）':category==='信用卡'?'零用金（信用卡）':category,...totals};
+  });
+  categoryRows.push({label:'合計',...expenseSubtotal(trip,records)});
+  app.innerHTML=`<h1>旅程小計</h1><p class="muted">${esc(trip.title)} · ${records.length} 筆紀錄</p>
+    ${subtotalHero(trip,records)}
+    <h2>每日消費小計</h2>
+    <div class="daily-grid">${dates.map(date=>{
+      const items=groups.get(date)||[],{total,twd}=expenseSubtotal(trip,items);
+      return `<article class="card daily-card"><h3><time datetime="${esc(date)}">${dayLabel(date)}</time></h3>
+        <strong class="single-money">${subtotalMoney(total,currency)}</strong>
+        ${currency==='TWD'?'':`<small class="single-money">${twd===null?'—':nt(twd)}</small>`}
+        ${items.length?'':'<small class="muted">尚未記帳</small>'}</article>`;
+    }).join('')||empty('尚未設定旅程日期或新增記帳。')}</div>
+    <section class="card category-subtotals"><h2>全旅程分類小計</h2><div class="budget-table-scroll"><table class="budget-table"><thead><tr><th scope="col">科目</th><th scope="col">${currency}</th>${currency==='TWD'?'':'<th scope="col">折合台幣</th>'}</tr></thead><tbody>
+    ${categoryRows.map((row,i)=>`<tr class="${i===categoryRows.length-1?'budget-total':''}"><th scope="row">${row.label}</th><td>${subtotalMoney(row.total,currency)}</td>${currency==='TWD'?'':`<td>${row.twd===null?'—':nt(row.twd)}</td>`}</tr>`).join('')}
+    </tbody></table></div></section>`;
+}
 function listView() {
-  const {total,twd}=expenseSubtotal(state.trip,state.records);
-  const currency=baseCurrency(state.trip);
-  app.innerHTML=`<div class="row"><div><h1>記帳明細</h1><p class="muted">${state.records.length} 筆紀錄</p></div>${state.trip.archived?'':button('新增記帳','new','primary')}</div>
-    <div class="hero" aria-label="累計消費小計"><div><small>累計消費小計</small><strong>${formatMinor(total,currency)}</strong></div>
-    ${currency==='TWD'?'':`<div class="right"><small>折合台幣</small><strong>${twd===null?'—':nt(twd)}</strong>${twd===null?'<small>尚有支出未設定匯率</small>':''}</div>`}</div><div id="records"></div>`;
-    const records=order(state.records);
-    $('#records').innerHTML=records.length?records.map(r=>`<article class="card">
+  const trip=state.trip,currency=baseCurrency(trip),groups=expenseGroups(order(state.records));
+  app.innerHTML=`<div class="row"><div><h1>記帳明細</h1><p class="muted">${state.records.length} 筆紀錄</p></div>${trip.archived?'':button('新增記帳','new','primary')}</div>
+    ${subtotalHero(trip,state.records,'累計消費小計')}<div id="records"></div>`;
+  $('#records').innerHTML=groups.size?[...groups.entries()].map(([date,records])=>{
+    const {total,twd}=expenseSubtotal(trip,records);
+    const cash=expenseSubtotal(trip,records.filter(r=>r.payment==='現金')).total;
+    const card=expenseSubtotal(trip,records.filter(r=>r.payment==='信用卡')).total;
+    return `<details class="card daily-details"${date===dateNow()?' open':''}><summary class="day-heading">
+      <div><strong>${esc(date)}（${'日一二三四五六'[new Date(date+'T00:00:00Z').getUTCDay()]}）</strong><small>${records.length} 筆紀錄</small></div>
+      <div class="right"><strong class="single-money">${subtotalMoney(total,currency)}</strong>${currency==='TWD'?'':`<small class="single-money">${twd===null?'—':nt(twd)}</small>`}</div>
+    </summary><div class="day-payments"><div><small>現金支出</small><strong class="single-money">${subtotalMoney(cash,currency)}</strong></div><div><small>信用卡支出</small><strong class="single-money">${subtotalMoney(card,currency)}</strong></div></div>
+      ${records.map(r=>`<article class="card">
       <div class="row"><div><h3>${storeLabel(r)} ${esc(r.branch)}</h3><p class="muted">${r.date} · ${budgetCategoryOf(r)} · ${r.payment}</p></div>
       <div class="right"><div class="amount">${recordMoney(r,r.total)}</div><small>${r.rate?'折合 '+nt(major(r.total,recordCurrency(r))*r.rate.value):'台幣 —'}</small></div></div>
       <p class="muted">${travelerCount(state.trip)>1?(r.mode?esc(state.names[r.payer])+'付款 · '+r.mode:'個人支出'):''}${r.note?' · '+esc(r.note):''}</p>
       <details><summary>查看金額與收據</summary>${r.posted!=null?'<p>實際入帳 '+nt(r.posted)+' '+esc(r.postedDate)+'</p>':''}<p class="muted">未稅 ${recordMoney(r,r.net)} · 稅金 ${recordMoney(r,r.tax)} · ${esc(rateText(r.rate,recordCurrency(r)))}</p>${r.photo?`<img class="receipt" loading="lazy" alt="收據照片" src="${r.photo}">`:''}</details>
       <div class="actions divider"> ${state.trip.archived?(refundRequested(r)||historicalRefund(r)?button('查閱退稅','refund:'+esc(r.id)):''):button('修改','edit:'+esc(r.id))+(refundRequested(r)||historicalRefund(r)?button('退稅','refund:'+esc(r.id)):'')+button('刪除','delete:'+esc(r.id),'danger')}</div>
-    </article>`).join(''):empty('帳本目前沒有支出。');
+    </article>`).join('')}</details>`;
+  }).join(''):empty('帳本目前沒有支出。');
 }
 const official=`<details class="card"><summary>關西國際機場退稅流程</summary>
   <p>2026 年 11 月 1 日起，在免稅店出示護照並先付含稅價。同一店鋪、同一天合格商品未稅合計滿 ¥5,000；全為 10% 稅率時相當於含稅 ¥5,500。分店請填一致的名稱，方便帳本合計。</p>
