@@ -262,4 +262,21 @@ fieldset.card { min-inline-size: 0; }
 .day-payments small { font-size: 12px; }
 #records article .right { max-width: 100%; overflow-x: auto; margin-inline-start: auto; }
 .category-subtotals .budget-table { font-size: clamp(11px, 3.4vw, 15px); }
-@media (min-width: 560px) { .daily-grid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+
+
+/* V3.8: two days per row, each with a compact cash/card breakdown. */
+.amount-mode-advanced summary { font-size: 13px; color: var(--muted); }
+.amount-mode-advanced label { margin-top: 4px; }
+.daily-card { padding: 10px 8px; }
+.daily-payment-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; }
+.daily-payment { container-type: inline-size; min-width: 0; }
+.daily-payment small { font-size: 12px; white-space: nowrap; }
+.daily-payment:last-child small { text-align: right; }
+.daily-payment strong { font-size: 12px; font-size: clamp(10px, calc(100cqi / var(--amount-width)), 14px); font-weight: 650; line-height: 1.45; color: var(--ink); }
+.daily-total { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; min-width: 0; }
+.daily-total > small { font-size: 12px; }
+.daily-total > strong { display: block; white-space: nowrap; font-size: clamp(17px,4.8vw,24px); color: #294a65; }
+.daily-total > small.single-money { font-size: 12px; }
+.payment-subtotals .budget-table { font-size: clamp(11px,3.4vw,15px); }
+.payment-subtotals .budget-total { color: #294a65; }
+@media(max-width:360px) { .daily-card { padding: 9px 6px; } .daily-payment-grid { gap:3px; } }

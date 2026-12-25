@@ -326,7 +326,9 @@ function entryView() {
         ${label('消費幣別',currencySelect('entryCurrency',currency))}
         <div class="full" id="japan-purchase">${check('japanPurchase','在日本消費',isJapan)}</div>
         <div id="tax-toggle" class="full">${check('taxRequested','是否申請退稅',Boolean(r && !r.food && (refundRequested(r)||historicalRefund(r))))}<small class="muted">僅限符合退稅資格的商品；在日本當地享用的餐飲不適用。</small></div>
-        ${label('輸入方式','<select name="amountMode"><option value="auto">未稅＋自算稅金</option><option value="tax">未稅＋收據稅金</option><option value="total">實際含稅總額</option></select>','full')}
+        <details class="full amount-mode-advanced"${r?.input&&r.input!=='total'?' open':''}><summary>進階金額輸入（未稅）</summary>
+          ${label('輸入方式','<select name="amountMode"><option value="total">實際含稅總額</option><option value="auto">未稅＋自算稅金</option><option value="tax">未稅＋收據稅金</option></select>')}
+        </details>
         ${label('未稅金額（必填）',input('net',major(r?.net,currency),amountInput))}
         ${label('含稅總額（必填）',input('total',major(r?.total,currency),amountInput))}
         <div class="full grid" id="tax-settings">
@@ -362,7 +364,7 @@ function entryView() {
       <div class="actions"><button class="primary wide" type="submit">${r?'儲存修改':'儲存記帳'}</button>${r?button('取消修改','show-list'):''}</div>
     </form>`;
   const form=$('#entry-form');
-  field(form,'amountMode').value=r?.input??(isJapan?'auto':'total');
+  field(form,'amountMode').value=r?.input??'total';
   const taxDefaults=entryTaxDefaults(r,isJapan);
   field(form,'taxRate').value=String(taxDefaults.rate);
   field(form,'manualTax').checked=taxDefaults.manual;
@@ -381,7 +383,7 @@ function entryView() {
       field(form,'tax').value='';
       field(form,'manualTax').checked=false;
       field(form,'japanPurchase').checked=value(form,'entryCurrency')==='JPY';
-      field(form,'amountMode').value=value(form,'entryCurrency')==='JPY'?'auto':'total';
+      field(form,'amountMode').value='total';
       form.currencyChanged=true;
     }
     if(name==='japanPurchase'){
@@ -435,8 +437,9 @@ function selectParticipants(f,initial){
 function previewEntry(f) {
   const currency=value(f,'entryCurrency'), japanese=currency==='JPY' && marked(f,'japanPurchase');
   const mode=field(f,'amountMode');
-  mode.options[0].disabled=!japanese;
-  mode.options[0].hidden=!japanese;
+  const autoOption=mode.querySelector('option[value=auto]');
+  autoOption.disabled=!japanese;
+  autoOption.hidden=!japanese;
   if(!japanese && mode.value==='auto')mode.value='total';
   const a=amounts(f), {rate,baseFx}=entryRates(f,currency);
   $('#japan-purchase').hidden=currency!=='JPY';
@@ -607,6 +610,23 @@ function subtotalHero(trip,records,label='旅程累計消費'){
   return `<div class="hero subtotal-hero" aria-label="${label}"><div><small>${label}</small><strong class="single-money">${subtotalMoney(total,currency)}</strong></div>
     ${currency==='TWD'?'':`<div class="right"><small>折合台幣</small><strong class="single-money">${twd===null?'—':nt(twd)}</strong>${twd===null?'<small>尚有支出未設定匯率</small>':''}</div>`}</div>`;
 }
+// Payment subtotals include all categories, including flights and accommodation.
+const paymentTotals=(trip,records)=>methods.map(payment=>({
+  label:payment,...expenseSubtotal(trip,records.filter(r=>r.payment===payment))
+}));
+function dailyPaymentMarkup(trip,records,currency){
+  return `<div class="daily-payment-grid">${paymentTotals(trip,records).map(({label,total})=>{
+    const amount=subtotalMoney(total,currency);
+    return `<div class="daily-payment"><small>${label}</small><strong class="single-money" style="--amount-width:${Math.max(1,Array.from(amount).length*.73).toFixed(2)}">${amount}</strong></div>`;
+  }).join('')}</div>`;
+}
+function paymentSubtotalTable(trip,records,currency){
+  const rows=paymentTotals(trip,records).map(row=>({...row,label:row.label+'小計'}));
+  rows.push({label:'消費總計',...expenseSubtotal(trip,records)});
+  return `<section class="card payment-subtotals"><h2>全旅程付款小計</h2><div class="budget-table-scroll"><table class="budget-table"><thead><tr><th scope="col">付款方式</th><th scope="col">${currency}</th>${currency==='TWD'?'':'<th scope="col">折合台幣</th>'}</tr></thead><tbody>
+    ${rows.map((row,i)=>`<tr class="${i===rows.length-1?'budget-total':''}"><th scope="row">${row.label}</th><td>${subtotalMoney(row.total,currency)}</td>${currency==='TWD'?'':`<td>${row.twd===null?'—':nt(row.twd)}</td>`}</tr>`).join('')}
+    </tbody></table></div></section>`;
+}
 function subtotalView(){
   const trip=state.trip,records=state.records,currency=baseCurrency(trip),groups=expenseGroups(records);
   const dates=subtotalDates(trip,groups);
@@ -621,13 +641,15 @@ function subtotalView(){
     <div class="daily-grid">${dates.map(date=>{
       const items=groups.get(date)||[],{total,twd}=expenseSubtotal(trip,items);
       return `<article class="card daily-card"><h3><time datetime="${esc(date)}">${dayLabel(date)}</time></h3>
-        <strong class="single-money">${subtotalMoney(total,currency)}</strong>
-        ${currency==='TWD'?'':`<small class="single-money">${twd===null?'—':nt(twd)}</small>`}
+        ${dailyPaymentMarkup(trip,items,currency)}
+        <div class="daily-total"><small>當日合計</small><strong class="single-money">${subtotalMoney(total,currency)}</strong>
+        ${currency==='TWD'?'':`<small class="single-money">${twd===null?'—':nt(twd)}</small>`}</div>
         ${items.length?'':'<small class="muted">尚未記帳</small>'}</article>`;
     }).join('')||empty('尚未設定旅程日期或新增記帳。')}</div>
     <section class="card category-subtotals"><h2>全旅程分類小計</h2><div class="budget-table-scroll"><table class="budget-table"><thead><tr><th scope="col">科目</th><th scope="col">${currency}</th>${currency==='TWD'?'':'<th scope="col">折合台幣</th>'}</tr></thead><tbody>
     ${categoryRows.map((row,i)=>`<tr class="${i===categoryRows.length-1?'budget-total':''}"><th scope="row">${row.label}</th><td>${subtotalMoney(row.total,currency)}</td>${currency==='TWD'?'':`<td>${row.twd===null?'—':nt(row.twd)}</td>`}</tr>`).join('')}
-    </tbody></table></div></section>`;
+    </tbody></table></div></section>
+    ${paymentSubtotalTable(trip,records,currency)}`;
 }
 function listView() {
   const trip=state.trip,currency=baseCurrency(trip),groups=expenseGroups(order(state.records));
