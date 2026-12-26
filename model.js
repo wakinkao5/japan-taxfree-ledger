@@ -7,7 +7,7 @@ export const entryCategoryOf = record => entryCategory(categoryOf(record));
 // Fixed travel expenses remain in their own category regardless of payment method.
 export const budgetCategoryOf = record => {
   const category=entryCategoryOf(record);
-  return category==='零用金' && record.payment==='信用卡'?'信用卡':category;
+  return category==='零用金' && record.payment!=='現金'?'信用卡':category;
 };
 export const canRequestEntryRefund = (category,japanese,food=false) => japanese && category==='零用金' && !food;
 // Preserve existing category budgets, combining older detailed entries into the current budget groups.
@@ -96,7 +96,9 @@ export function roundShare(amount,hundreds=false,minorUnits=1){
   return hundreds?Math.ceil(stable)*100:Math.round(stable)/minorUnits;
 }
 
+// Refund methods remain unchanged; purchase payment methods additionally support mobile wallets.
 export const methods = ['現金','信用卡'];
+export const paymentMethods = [...methods,'行動支付'];
 export const statuses = ['待確認','預計退稅','已退稅','不適用'];
 export const modes = ['不分攤','指定成員均分','自訂金額','全員均分'];
 export const initial = () => ({
@@ -210,7 +212,7 @@ const unique = items => new Set(items).size===items.length;
 const isoDate = s => typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s;
 export function validRecord(r, count) {
   const person=n=>Number.isInteger(n) && n>=0 && n<count;
-  if (!r || !nameOK(r.id) || !isoDate(r.date) || !isText(r.store) || !isText(r.branch) || !isText(r.note,500) || ![...categories,...oldCategories,'零用金'].includes(r.category) || !methods.includes(r.payment) || typeof r.food!=='boolean') return false;
+  if (!r || !nameOK(r.id) || !isoDate(r.date) || !isText(r.store) || !isText(r.branch) || !isText(r.note,500) || ![...categories,...oldCategories,'零用金'].includes(r.category) || !paymentMethods.includes(r.payment) || typeof r.food!=='boolean') return false;
   if (![r.total,r.net,r.tax].every(yen) || !r.total || r.net+r.tax!==r.total || !['auto','tax','total'].includes(r.input) || (r.rate!=null && !rateData(r.rate))) return false;
   if (!(r.photo===null || (typeof r.photo==='string' && r.photo.length<=2500000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(r.photo)))) return false;
   if(r.posted!=null && !yen(r.posted) || r.postedDate && !isoDate(r.postedDate) || r.receivedDate && !isoDate(r.receivedDate))return false;

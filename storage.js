@@ -1,5 +1,5 @@
-import {summary} from './budget.js?v=3.6';
-import {initial,legacyTrip,validTripLock,baseCurrency,recordCurrency,baseAmount,updatedBudgetGroup,effectiveOpening,yen} from './model.js?v=3.6';
+import {summary} from './budget.js?v=3.9';
+import {initial,legacyTrip,validTripLock,baseCurrency,recordCurrency,baseAmount,updatedBudgetGroup,effectiveOpening,yen} from './model.js?v=3.9';
 
 export function openDB() {
   return new Promise((resolve,reject)=>{
