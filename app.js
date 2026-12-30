@@ -696,10 +696,25 @@ function refundView() {
   const r=state.records.find(r=>r.id===refundID);
   if(r && (refundRequested(r)||historicalRefund(r))){refundForm(r);return;}
   const listed=state.records.filter(r=>refundRequested(r) || historicalRefund(r));
+  // Trip totals include qualifying purchases even after their refund arrives.
+  // Eligibility is a reference only; the original receipt/status remains unchanged.
+  const qualifying=listed.filter(r=>r.status!==statuses[3] && r.tax>0 && threshold(r,state.records)>=5000);
+  const grossSpent=sum(qualifying.map(r=>r.total));
+  const grossRefund=sum(qualifying.map(r=>r.tax));
+  const jpyRate=projectEntryRates(state.trip,'JPY').rate?.value;
+  const convertTotal=amount=>rateOK(jpyRate)?nt(amount*jpyRate):amount===0?nt(0):'未設定日圓匯率';
+  const refundMetric=(title,amount,right=false)=>{
+    const jpy=money(amount), twd=convertTotal(amount);
+    return `<div class="refund-metric${right?' right':''}"><small>${title}</small><strong style="--amount-width:${Math.max(1,jpy.length)*.72}">${jpy}</strong><small class="refund-twd" style="--amount-width:${Math.max(1,twd.length)*.72}">${twd}</small></div>`;
+  };
   const active=state.records.filter(r=>r.status===statuses[1] && r.fee!==null && threshold(r,state.records)>=5000);
   const received=sum(state.records.map(r=>r.actual??0));
   const estimateOf=r=>Math.max(0,r.tax-feeAmount(r));
-  app.innerHTML=`<h1>退稅</h1><div class="hero"><div><small>預計淨退稅 · 已知費率</small><strong>${money(sum(active.map(estimateOf)))}</strong><small>${recordedConversion(active,estimateOf)}</small></div><div class="right"><small>實際已入帳</small><strong>${money(received)}</strong><small>${recordedConversion(state.records,r=>r.actual??0)}</small></div></div>
+  app.innerHTML=`<h1>退稅</h1><section class="hero refund-summary" aria-label="全旅程退稅統計">
+    ${refundMetric('可退稅消費總計',grossSpent)}
+    ${refundMetric('預計可退稅金額',grossRefund,true)}
+    <small class="refund-note">※ 預估退稅金額尚未扣除手續費，實際金額依退稅方式而異。</small>
+    </section><div class="hero"><div><small>預計淨退稅 · 已知費率</small><strong>${money(sum(active.map(estimateOf)))}</strong><small>${recordedConversion(active,estimateOf)}</small></div><div class="right"><small>實際已入帳</small><strong>${money(received)}</strong><small>${recordedConversion(state.records,r=>r.actual??0)}</small></div></div>
     ${official}
     ${listed.length?order(listed).map(r=>{
       const subtotal=threshold(r,state.records);
