@@ -725,13 +725,35 @@ function listView() {
     </article>`).join('')}</details>`;
   }).join(''):empty('帳本目前沒有支出。');
 }
-const official=`<details class="card"><summary>關西國際機場退稅流程</summary>
-  <p>2026 年 11 月 1 日起，在免稅店出示護照並先付含稅價。同一店鋪、同一天合格商品未稅合計滿 ¥5,000；全為 10% 稅率時相當於含稅 ¥5,500。分店請填一致的名稱，方便帳本合計。</p>
-  <p>在日本當地享用的餐飲不可退稅。符合條件並帶出境的食品可依免稅店規定辦理。</p>
-  <p>購買日起 90 天內出境。到關西國際機場後，在托運行李及安檢之前，持護照在國際出發大廳的退稅機辦理海關確認，也可連接指定 Wi-Fi 使用 Visit Japan Web。收到查驗指示時須出示商品。通過後由購買店家按登記方式退款。</p>
-  <p>唐吉訶德由 PPIH 公告免收申請手續費，信用卡按 0% 登記。機場現金領取屬例外，費用由業者決定。關西機場海關可確認出境，唐吉訶德在該機場的現金領取地點與費率待確認。</p>
-  <p class="muted">查核日期 2026-11-25</p>
-  <div class="actions"><a href="https://www.customs.go.jp/kaigairyoko/taxrefund.htm" target="_blank" rel="noopener">日本海關</a><a href="https://www.mlit.go.jp/kankocho/tax-free/content/001991773.pdf" target="_blank" rel="noopener">日本觀光廳</a><a href="https://www.kixdutyfree.jp/en/airport_tax_refund_guide_info.html" target="_blank" rel="noopener">關西機場指南</a><a href="https://ppih.co.jp/news/2026/pr/" target="_blank" rel="noopener">PPIH 公告</a></div>
+const official=`<details class="card refund-guide"><summary>關西國際機場退稅圖解</summary>
+  <div class="guide-alert"><strong>⚠️ 機場現場僅領取日圓現金</strong><p>信用卡／電子退款請依店家或退稅業者指引登記，不在 Cash Japan 機台辦理。</p></div>
+  <div class="guide-steps">
+    <section class="guide-step"><strong>1｜托運前・海關確認</strong>
+      <img class="guide-illustration" src="https://www.cashjapan.com/wp-content/uploads/2026/10/customs-step-1.webp" alt="旅客在海關機台掃描護照" loading="lazy" referrerpolicy="no-referrer">
+      <p>掃描購物時使用的護照，備妥所有退稅商品。綠燈通過；紅燈請找海關查驗。</p><small>第一航廈 4F／第二航廈 1F 出發大廳</small>
+    </section>
+    <section class="guide-step"><strong>2｜出境後・領取現金</strong>
+      <img class="guide-illustration" src="https://www.cashjapan.com/wp-content/uploads/2026/10/customs-step-2.webp" alt="旅客在 Cash Japan 機台領取日圓" loading="lazy" referrerpolicy="no-referrer">
+      <p>前往 Cash Japan，掃描護照並確認金額，領取日圓現金。</p><small>第一航廈 3F／第二航廈 1F 出境管制區</small>
+    </section>
+  </div>
+  <section class="guide-partners"><h3>只有這三家合作業者支援 Cash Japan 現金退款</h3>
+    <div class="guide-logos">
+      <div><img src="https://www.cashjapan.com/wp-content/uploads/2026/10/partner-global-blue.webp" alt="" loading="lazy" referrerpolicy="no-referrer"><strong>Global Blue</strong></div>
+      <div><img src="https://www.cashjapan.com/wp-content/uploads/2026/10/partner-j-taxrefund-horizontal.webp" alt="" loading="lazy" referrerpolicy="no-referrer"><strong>J-TaxRefund</strong></div>
+      <div><img src="https://www.cashjapan.com/wp-content/uploads/2026/10/JPrefund_logo_b-1.png" alt="" loading="lazy" referrerpolicy="no-referrer"><strong>JPrefund</strong></div>
+    </div><p>其他業者不能在 Cash Japan 領現金。請看收據或店家通知，依指定方式退款；即使海關已通過，也不代表能領現金。</p>
+  </section>
+  <section class="guide-sample"><h3>退稅成功後，怎麼記帳？</h3>
+    <div class="guide-example">
+      <div class="guide-receipt"><small>模擬收據・非真實交易</small><strong>退稅金額</strong><span>¥1,000</span><strong>手續費</strong><span>¥100</span><hr><strong>實收現金</strong><b>¥900</b></div>
+      <div class="guide-arrow" aria-hidden="true">→</div>
+      <div class="guide-entry"><small>記帳示例</small><span>已退稅・現金</span><span>實際入帳（日圓）</span><b>900</b><span class="guide-save">儲存退稅</span></div>
+    </div><p>只填實際收到的金額，不必自己計算手續費百分比。信用卡等實際入帳才登記已退稅。</p>
+  </section>
+  <details class="guide-extra"><summary>購物退稅條件與官方地圖</summary><p>同店同日合格商品未稅滿 ¥5,000，購買日起 90 天內出境。日本當地享用的餐飲不適用。購物時確認業者及退款方式。</p>
+  <div class="actions"><a href="https://www.taxfree.jp/en/_assets/media/kix-t1-4f-map.png" target="_blank" rel="noopener noreferrer">T1 海關地圖</a><a href="https://www.taxfree.jp/en/_assets/media/kix-t1-3f-map.png" target="_blank" rel="noopener noreferrer">T1 領現金地圖</a><a href="https://www.taxfree.jp/en/_assets/media/kix-t2-map.png" target="_blank" rel="noopener noreferrer">T2 地圖</a><a href="https://www.customs.go.jp/kaigairyoko/taxrefund.htm" target="_blank" rel="noopener noreferrer">日本海關</a></div></details>
+  <small>查核：2027-01-01 · 圖示及業者標誌來源：<a href="https://www.cashjapan.com/zh-tw/get-your-refund/" target="_blank" rel="noopener noreferrer">Cash Japan 官方</a> · <a href="https://www.taxfree.jp/en/customs/kix/" target="_blank" rel="noopener noreferrer">關西機場退稅指南</a>。示例為虛構資料，非實際收據。</small>
 </details>`;
 const basisSelect = v => `<select name="basis"><option value="tax" ${v==='tax'?'selected':''}>按稅金</option><option value="total" ${v==='total'?'selected':''}>按含稅支出</option></select>`;
 const historicalRefund = r=>japanPurchase(r) && (r.actual!==null || r.status===statuses[1] || (r.taxRequested===undefined && refundRequested(r)));
@@ -786,16 +808,18 @@ function refundForm(r) {
     <form id="refund-form"><fieldset class="card grid" ${readonly?'disabled':''}>
       ${label('退稅狀態',select('status',r.food?[statuses[3]]:statuses,r.status))}
       ${label('退稅方式',select('method',['',...methods],r.method))}
-      ${label('退稅機構',input('agency',r.agency,'list="agency-options" maxlength="100" placeholder="可稍後選擇"')+`<datalist id="agency-options">${state.agencies.map(a=>option(a.name)).join('')}</datalist>`,'full')}
-      ${label('手續費（%）',input('fee',r.fee,percent+' placeholder="留空＝待確認"'))}
-      ${label('手續費基準',basisSelect(r.basis))}
+      ${label('退稅機構（選填）',input('agency',r.agency,'list="agency-options" maxlength="100" placeholder="可稍後選擇"')+`<datalist id="agency-options">${state.agencies.map(a=>option(a.name)).join('')}</datalist>`,'full')}
       <div id="received" class="grid full">
         ${label('退稅入帳日',input('receivedDate',r.receivedDate??dateNow(),'type="date"'))}
         ${label('實際入帳（日圓）',input('actual',r.actual,number))}
         ${r.mode && travelerCount(state.trip)>1?label('誰收到退款',people('receiver',r.receiver)):''}
         ${travelerCount(state.trip)>1 && r.mode && r.mode!==modes[0]?check('include','納入原分攤',r.include):''}
       </div>
-      <div class="full muted" id="refund-estimate"></div>
+      <div class="full muted" id="refund-estimate" aria-live="polite"></div>
+      <details class="full refund-advanced"><summary>進階設定（選填手續費）</summary><div class="grid">
+        ${label('手續費（%）',input('fee',r.fee,percent+' placeholder="留空＝待確認"'))}
+        ${label('手續費基準',basisSelect(r.basis))}
+      </div></details>
       ${eligible && !r.food && options.length>=2?'<div class="full" id="recommendation"></div>':''}
     </fieldset>${readonly?'':errorBox+'<button type="submit" class="primary wide">儲存退稅</button>'}</form>`;
   const f=$('#refund-form');
@@ -805,9 +829,11 @@ function refundForm(r) {
     field(f,'actual').required=received;
     field(f,'actual').disabled=!received;
     const fee=feeAmount(r,num(f,'fee'),value(f,'basis'));
-    $('#refund-estimate').textContent=r.food?'':`估計稅額 ${money(r.tax)} · 手續費 ${fee===null?'待確認':money(fee)} · 預估淨額 ${eligible && fee!==null ? money(Math.max(0,r.tax-fee)):'待確認'}`;
+    const actual=num(f,'actual');
+    $('#refund-estimate').textContent=r.food?'':received&&Number.isFinite(actual)?`原預估稅額 ${money(r.tax)} · 退稅差額 ${money(r.tax-actual)}（不一定全為手續費）`:`估計稅額 ${money(r.tax)}${fee===null?'':` · 預估淨額 ${money(Math.max(0,r.tax-fee))}`}`;
     const recommendation=$('#recommendation');
     if(recommendation) {
+      recommendation.hidden=received;
       const compare=[...options].sort((a,b)=>feeAmount(r,a.fee,a.basis)-feeAmount(r,b.fee,b.basis));
       const best=compare[0];
       recommendation.textContent=`若本店接受這些方案，預估淨額最高：${best.name}／${best.method} ${money(Math.max(0,r.tax-feeAmount(r,best.fee,best.basis)))}。請依收據確認可用選項。`;
@@ -816,9 +842,10 @@ function refundForm(r) {
   f.addEventListener('input',e=>{
     if(e.target.name==='agency'){
       const agency=state.agencies.find(a=>a.name===value(f,'agency') && (a.name!=='PPIH（唐吉訶德）'||r.store==='唐吉訶德'));
-      field(f,'method').value=agency?.method??'';
-      field(f,'fee').value=agency?.fee??'';
-      field(f,'basis').value=agency?.basis??'tax';
+      if(agency?.method && !value(f,'method'))field(f,'method').value=agency.method;
+      if(agency?.method===value(f,'method') && agency.fee!==null && num(f,'fee')===null){
+        field(f,'fee').value=agency.fee;field(f,'basis').value=agency.basis??'tax';
+      }
     } else if(e.target.name==='method' && value(f,'method')!==r.method) {
       const match=state.agencies.find(a=>a.name===value(f,'agency') && a.method===value(f,'method') && (a.name!=='PPIH（唐吉訶德）'||r.store==='唐吉訶德'));
       field(f,'fee').value=match?.fee??'';
