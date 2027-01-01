@@ -1,6 +1,6 @@
-import {summary} from "./budget.js?v=3.9";
-import {priorBackup,updateCash,openDB,readBook,scopeBook,writeBook,transitionTrip,deleteTrip} from './storage.js?v=3.9';
-import {categories,methods,paymentMethods,statuses,modes,initial,yen,rateOK,sum,even,refundShares,settlement,settlementParts,categoryOf,refundRequested,currencies,roundShare,validRecord,validState,validBook,validTrip,travelerCount,legacyTrip,threshold,feeAmount,baseCurrency,recordCurrency,japanPurchase,moneyUnits,baseAmount,settlementRate,calculateEntryAmounts,entryTaxDefaults,entryCategories,entryCategoryOf,budgetCategories,budgetCategoryOf,effectiveOpening,effectiveTripBudget,canRequestEntryRefund,groupedBudgets,budgetActuals,expenseSubtotal,projectEntryRates} from './model.js?v=3.9';
+import {summary} from "./budget.js?v=3.11";
+import {priorBackup,updateCash,openDB,readBook,scopeBook,writeBook,transitionTrip,deleteTrip} from './storage.js?v=3.11';
+import {categories,methods,paymentMethods,statuses,modes,initial,yen,rateOK,sum,even,refundShares,settlement,settlementParts,categoryOf,refundRequested,currencies,roundShare,validRecord,validState,validBook,validTrip,travelerCount,legacyTrip,threshold,feeAmount,baseCurrency,recordCurrency,japanPurchase,moneyUnits,baseAmount,settlementRate,calculateEntryAmounts,entryTaxDefaults,entryCategories,entryCategoryOf,budgetCategories,budgetCategoryOf,effectiveOpening,effectiveTripBudget,canRequestEntryRefund,groupedBudgets,budgetActuals,expenseSubtotal,projectEntryRates,budgetCurrencyOptions,budgetInCurrency,budgetToBase,refundSettlement} from './model.js?v=3.11';
 
 const $ = (s, root=document) => root.querySelector(s);
 const app = $('#app');
@@ -154,8 +154,9 @@ function tripEditor(id,openBudget=false) {
     </div></details>
     <details class="full"${openBudget?' open':''}><summary>日期備註與預算（選填）</summary><div class="grid">
     ${label('出發日期',input('start',t?.start,'type="date"'))}${label('回國日期',input('end',t?.end,'type="date"'))}
+    ${label('備用總預算幣別',select('totalBudgetCurrency',base==='TWD'?['TWD']:[base,'TWD'],base))}
     ${label('備用總預算（未設定分類預算時適用）',input('budget',major(t?.budget,base),amountInput))}
-    ${label('初始現金（選填，留空自動使用零用金預算）',input('opening',major(t?.opening,base),amountInput+` placeholder="${t&&effectiveOpening(t).source==='budget'?major(effectiveOpening(t).amount,base):'自動帶入零用金預算'}"`))}
+    ${label('初始現金（旅程預設幣別，留空自動使用零用金預算）',input('opening',major(t?.opening,base),amountInput+` placeholder="${t&&effectiveOpening(t).source==='budget'?major(effectiveOpening(t).amount,base):'自動帶入零用金預算'}"`))}
     <small class="full muted">分類預算設定後，旅程總預算自動加總。若初始現金與零用金預算不同，可在此輸入實際攜帶現金。</small></div></details>
     ${errorBox}<div class="full actions"><button class="primary" type="submit">${t?'儲存旅程':'建立並啟用'}</button>${button('取消','trip-cancel')}</div></form>
     ${t?`<details class="card"><summary>管理旅程</summary>${button('永久刪除旅程','trip-delete:'+esc(t.id),'danger')}</details>`:''}`;
@@ -192,6 +193,27 @@ function tripEditor(id,openBudget=false) {
     showForeign();
   };
   showForeign();
+  const totalCurrency=field(f,'totalBudgetCurrency'), totalField=field(f,'budget');
+  let previousBudgetCurrency=base;
+  const budgetContext=()=>({baseCurrency:t?base:value(f,'baseCurrency'),fixedRate:num(f,'fixedRate')});
+  const refreshBudgetCurrency=()=>{
+    const ctx=budgetContext(), b=baseCurrency(ctx);
+    const options=b==='TWD'?['TWD']:[b,'TWD'];
+    if(!options.includes(totalCurrency.value)){
+      totalCurrency.innerHTML=options.map(c=>option(c,b)).join('');
+      previousBudgetCurrency=b;
+    }else if(Array.from(totalCurrency.options).map(o=>o.value).join()!==options.join()){
+      totalCurrency.innerHTML=options.map(c=>option(c,b)).join('');
+      previousBudgetCurrency=b;
+    }
+  };
+  if(!t)field(f,'baseCurrency').addEventListener('change',refreshBudgetCurrency);
+  totalCurrency.onchange=()=>{
+    const ctx=budgetContext(), raw=num(f,'budget'), converted=budgetToBase(ctx,raw,previousBudgetCurrency);
+    if(raw!==null&&!yen(converted)){totalCurrency.value=previousBudgetCurrency;setError(f,'請先設定有效的旅程固定匯率。');return;}
+    totalField.value=raw===null?'':Number(budgetInCurrency(ctx,converted,totalCurrency.value).toFixed(6));
+    previousBudgetCurrency=totalCurrency.value;
+  };
   f.oninput=e=>{
     if(e.target.name.startsWith('person'))members[Number(e.target.name.slice(6))].name=e.target.value;
   };
@@ -212,7 +234,7 @@ function tripEditor(id,openBudget=false) {
       else if(!rateOK(rate)){setError(f,'請輸入有效的旅程固定匯率。');return;}
       else currencyRates[c]=rate;
     }
-    const trip={...t,currencyRates,baseCurrency:currency,memberIds:members.map(m=>m.id??crypto.randomUUID()),budget:minorAmount(f,'budget',currency),opening:minorAmount(f,'opening',currency),fixedRate:currency==='TWD'?null:num(f,'fixedRate'),currency:value(f,'currency'),foreignRate:num(f,'foreignRate'),id:t?.id??crypto.randomUUID(),title:value(f,'title'),start:value(f,'start'),end:value(f,'end'),
+    const trip={...t,currencyRates,baseCurrency:currency,memberIds:members.map(m=>m.id??crypto.randomUUID()),budget:budgetToBase({baseCurrency:currency,fixedRate:num(f,'fixedRate')},num(f,'budget'),value(f,'totalBudgetCurrency')),opening:minorAmount(f,'opening',currency),fixedRate:currency==='TWD'?null:num(f,'fixedRate'),currency:value(f,'currency'),foreignRate:num(f,'foreignRate'),id:t?.id??crypto.randomUUID(),title:value(f,'title'),start:value(f,'start'),end:value(f,'end'),
       split,archived:t?.archived??false,names:members.map((m,i)=>m.name.trim()||'旅伴 '+(i+1)),retired:members.map(m=>m.retired)};
     if(!validTrip(trip)){setError(f,'請檢查名稱、人數及選填資料。');return;}
     pending=true;
@@ -631,6 +653,21 @@ function paymentSubtotalTable(trip,records,currency){
     ${rows.map((row,i)=>`<tr class="${i===rows.length-1?'budget-total':''}"><th scope="row">${row.label}</th><td>${subtotalMoney(row.total,currency)}</td>${currency==='TWD'?'':`<td>${row.twd===null?'—':nt(row.twd)}</td>`}</tr>`).join('')}
     </tbody></table></div></section>`;
 }
+function refundSettlementTable(trip,records,currency){
+  const totals=refundSettlement(trip,records);
+  const rows=[
+    {label:'原始消費總計',...totals.gross},
+    {label:'現金退稅',...totals.cash,subtract:true},
+    {label:'信用卡退稅',...totals.card,subtract:true},
+    ...(totals.unknown.total?[{label:'方式待確認',...totals.unknown,subtract:true}]:[]),
+    {label:'實際退稅合計',...totals.all,subtract:true},
+    {label:'旅遊淨支出',...totals.net}
+  ];
+  const fmt=(n,format,subtract)=>n===null?'—':(subtract&&n>0?'−':'')+format(n);
+  return `<section class="card payment-subtotals refund-settlement"><h2>全旅程最終結算</h2><div class="budget-table-scroll"><table class="budget-table"><thead><tr><th scope="col">項目</th><th scope="col">${currency}</th>${currency==='TWD'?'':'<th scope="col">折合台幣</th>'}</tr></thead><tbody>
+    ${rows.map((r,i)=>`<tr class="${i===rows.length-1?'budget-total':r.subtract?'under':''}"><th scope="row">${r.label}</th><td>${fmt(r.total,n=>subtotalMoney(n,currency),r.subtract)}</td>${currency==='TWD'?'':`<td>${fmt(r.twd,nt,r.subtract)}</td>`}</tr>`).join('')}
+    </tbody></table></div><p class="budget-footnote muted">僅扣除已退稅入帳金額；台幣依原記帳匯率換算。現金退款自動增加現金，不需另記現金異動。</p></section>`;
+}
 function subtotalView(){
   const trip=state.trip,records=state.records,currency=baseCurrency(trip),groups=expenseGroups(records);
   const dates=subtotalDates(trip,groups);
@@ -653,7 +690,8 @@ function subtotalView(){
     <section class="card category-subtotals"><h2>全旅程分類小計</h2><div class="budget-table-scroll"><table class="budget-table"><thead><tr><th scope="col">科目</th><th scope="col">${currency}</th>${currency==='TWD'?'':'<th scope="col">折合台幣</th>'}</tr></thead><tbody>
     ${categoryRows.map((row,i)=>`<tr class="${i===categoryRows.length-1?'budget-total':''}"><th scope="row">${row.label}</th><td>${subtotalMoney(row.total,currency)}</td>${currency==='TWD'?'':`<td>${row.twd===null?'—':nt(row.twd)}</td>`}</tr>`).join('')}
     </tbody></table></div></section>
-    ${paymentSubtotalTable(trip,records,currency)}`;
+    ${paymentSubtotalTable(trip,records,currency)}
+    ${refundSettlementTable(trip,records,currency)}`;
 }
 function listView() {
   const trip=state.trip,currency=baseCurrency(trip),groups=expenseGroups(order(state.records));
@@ -708,13 +746,14 @@ function refundView() {
     return `<div class="refund-metric${right?' right':''}"><small>${title}</small><strong style="--amount-width:${Math.max(1,jpy.length)*.72}">${jpy}</strong><small class="refund-twd" style="--amount-width:${Math.max(1,twd.length)*.72}">${twd}</small></div>`;
   };
   const active=state.records.filter(r=>r.status===statuses[1] && r.fee!==null && threshold(r,state.records)>=5000);
-  const received=sum(state.records.map(r=>r.actual??0));
+  const receivedRecords=state.records.filter(r=>r.status===statuses[2]);
+  const received=sum(receivedRecords.map(r=>r.actual??0));
   const estimateOf=r=>Math.max(0,r.tax-feeAmount(r));
   app.innerHTML=`<h1>退稅</h1><section class="hero refund-summary" aria-label="全旅程退稅統計">
     ${refundMetric('可退稅消費總計',grossSpent)}
     ${refundMetric('預計可退稅金額',grossRefund,true)}
     <small class="refund-note">※ 預估退稅金額尚未扣除手續費，實際金額依退稅方式而異。</small>
-    </section><div class="hero"><div><small>預計淨退稅 · 已知費率</small><strong>${money(sum(active.map(estimateOf)))}</strong><small>${recordedConversion(active,estimateOf)}</small></div><div class="right"><small>實際已入帳</small><strong>${money(received)}</strong><small>${recordedConversion(state.records,r=>r.actual??0)}</small></div></div>
+    </section><div class="hero"><div><small>預計淨退稅 · 已知費率</small><strong>${money(sum(active.map(estimateOf)))}</strong><small>${recordedConversion(active,estimateOf)}</small></div><div class="right"><small>實際已入帳</small><strong>${money(received)}</strong><small>${recordedConversion(receivedRecords,r=>r.actual??0)}</small></div></div>
     ${official}
     ${listed.length?order(listed).map(r=>{
       const subtotal=threshold(r,state.records);
@@ -785,6 +824,7 @@ function refundForm(r) {
       const status=value(f,'status'), paid=status===statuses[2];
       const updated={...r,status,method:value(f,'method'),agency:value(f,'agency'),fee:num(f,'fee'),basis:value(f,'basis'),
         receivedDate:paid?(value(f,'receivedDate')||dateNow()):null,actual:paid?num(f,'actual'):null,...(r.mode?{receiver:field(f,'receiver')?num(f,'receiver'):r.receiver,include:paid && (field(f,'include')?marked(f,'include'):r.include)}:{})};
+      if(paid&&!methods.includes(updated.method)){setError(f,'請選擇實際退稅方式（現金或信用卡）。');return;}
       if(!validRecord(updated,state.names.length)) {setError(f,'實際入帳須為日圓整數，並在 0 至本筆稅金之間。');return;}
       await commit(state,{record:updated});go('refund');toast('已儲存退稅');
     } catch {setError(f,'儲存失敗，請重試。');}
@@ -986,9 +1026,8 @@ try {
 
 // Keep the original stored budget key so existing credit-card allocations are preserved.
 const budgetLabel=category=>category==='信用卡'?'非現金':category;
-function categoryBudgetTable(trip,records){
-  const currency=baseCurrency(trip);
-  const display=n=>major(n,currency).toLocaleString('zh-TW',{maximumFractionDigits:moneyUnits(currency)===100?2:0});
+function categoryBudgetTable(trip,records,currency=baseCurrency(trip)){
+  const display=n=>budgetInCurrency(trip,n,currency).toLocaleString('zh-TW',{maximumFractionDigits:moneyUnits(currency)===100?2:0});
   const actual=budgetActuals(records), budgets=groupedBudgets(trip.categoryBudgets);
   const totalBudget=sum(Object.values(budgets)), totalSpent=sum(Object.values(actual));
   const hasBudget=Object.keys(budgets).length>0;
@@ -1007,7 +1046,7 @@ function categoryBudgetTable(trip,records){
       <tr class="budget-total"><th scope="row">合計</th><td>${hasBudget?display(totalBudget):'—'}</td><td>${display(totalSpent)}</td>${remaining(hasBudget&&!unbudgeted?totalBudget:null,totalSpent)}</tr>
     </tbody></table></div>
     ${hasBudget&&unbudgeted?'<p class="budget-footnote muted">部分支出尚未設定分類預算，暫不顯示合計剩餘。</p>':''}
-    <p class="budget-footnote muted">零用金計入現金日常支出；非現金計入信用卡與行動支付日常支出。機票、住宿、網路通訊各自統計。</p>
+    <p class="budget-footnote muted">零用金計入現金日常支出；非現金計入信用卡與行動支付日常支出。機票、住宿、網路通訊各自統計。${currency!==baseCurrency(trip)?' 台幣按旅程固定匯率換算。':''}</p>
     ${usage!==null?`<div class="pocket-usage ${usage>100?'over':''}">
       <div class="pocket-usage-row"><span>零用金使用率</span><strong>${percent(usage)}</strong></div>
       <progress aria-label="零用金使用率" max="100" value="${Math.min(100,usage)}"></progress>
@@ -1016,21 +1055,51 @@ function categoryBudgetTable(trip,records){
     </section>`;
 }
 function categoryBudgetForm(trip){
+  const options=budgetCurrencyOptions(trip), currency=options[0];
   return `<details class="card"><summary>設定分類預算（選填）</summary><form id="category-budget-form" class="grid">
     ${label('科目','<select name="category">'+budgetCategories.map(c=>`<option value="${esc(c)}">${esc(budgetLabel(c))}</option>`).join('')+'</select>')}
-    ${label('預算（'+baseCurrency(trip)+'）',input('amount',major(groupedBudgets(trip.categoryBudgets)[budgetCategories[0]],baseCurrency(trip)),amountInput+' placeholder="留空為未設定"'))}
+    ${label('預算幣別',select('budgetCurrency',options,currency))}
+    ${label('預算金額',input('amount','',amountInput+' placeholder="留空為未設定"'))}
+    <small class="full muted" id="budget-conversion" aria-live="polite"></small>
     <div class="actions full"><button type="submit" class="primary">儲存此科目</button></div>
     ${errorBox}
     </form></details>`;
 }
 function bindCategoryBudget(trip){
   const form=$('#category-budget-form');
-  field(form,'category').onchange=()=>{field(form,'amount').value=major(groupedBudgets(trip.categoryBudgets)[value(form,'category')],baseCurrency(trip));};
+  const currency=()=>value(form,'budgetCurrency');
+  let original=null, shown='';
+  const formatInput=n=>n===null?'':String(Number(n.toFixed(6)));
+  const preview=()=>{
+    const amount=num(form,'amount'),converted=budgetToBase(trip,amount,currency());
+    const other=currency()==='TWD'?baseCurrency(trip):'TWD';
+    const valueOther=converted===null?null:budgetInCurrency(trip,converted,other);
+    $('#budget-conversion').textContent=other===currency()||amount===null?'':Number.isFinite(valueOther)?'約 '+currencyAmount(valueOther,other):'請先設定旅程固定匯率。';
+  };
+  const load=()=>{
+    original=groupedBudgets(trip.categoryBudgets)[value(form,'category')]??null;
+    shown=formatInput(budgetInCurrency(trip,original,currency()));
+    field(form,'amount').value=shown;
+    preview();
+  };
+  let lastCurrency=currency();
+  field(form,'category').onchange=()=>{lastCurrency=currency();load();};
+  field(form,'budgetCurrency').onchange=()=>{
+    const raw=value(form,'amount');
+    const amount=raw===shown?original:budgetToBase(trip,num(form,'amount'),lastCurrency);
+    if(amount!==null&&!yen(amount)){field(form,'budgetCurrency').value=lastCurrency;setError(form,'請先輸入有效金額。');return;}
+    lastCurrency=currency();
+    field(form,'amount').value=formatInput(budgetInCurrency(trip,amount,currency()));
+    shown=formatInput(budgetInCurrency(trip,original,currency()));
+    preview();
+  };
+  field(form,'amount').oninput=preview;
+  load();
   form.onsubmit=async e=>{
     e.preventDefault();
     if(pending)return;
-    const category=value(form,'category'), amount=minorAmount(form,'amount',baseCurrency(trip));
-    if(!budgetCategories.includes(category) || (amount!==null && !yen(amount)))return;
+    const category=value(form,'category'), amount=value(form,'amount')===shown?original:budgetToBase(trip,num(form,'amount'),currency());
+    if(!budgetCategories.includes(category) || (amount!==null && !yen(amount))){setError(form,'請輸入有效預算金額及幣別。');return;}
     pending=true;
     try{
       await commit(state,{categoryBudget:{tripId:trip.id,category,amount}});
@@ -1054,12 +1123,13 @@ function budgetView(){
   const ratio=budget>0?Math.round(totals.spent/budget*100):null;
   app.innerHTML=`<h1>旅程預算</h1><h2>${esc(t.title)}</h2>
     <p class="muted">${rateText(fixedRate(t),baseCurrency(t))}</p>
-    ${categoryBudgetTable(t,state.records)}
+    <div class="budget-display"><label>預算顯示幣別 ${select('budgetDisplay',budgetCurrencyOptions(t),budgetCurrencyOptions(t)[0])}</label></div>
+    <div id="category-budget-table">${categoryBudgetTable(t,state.records,budgetCurrencyOptions(t)[0])}</div>
     ${t.archived?'':categoryBudgetForm(t)}
     <section class="card"><div class="row"><h2>累計消費</h2><strong class="amount">${display(totals.spent)}<small>${recordedConversion(state.records,r=>r.total)}</small></strong></div>
     ${budget!=null?line('旅程總預算',budget)+(totalBudget.source==='categories'?'<small class="muted">依已設定的分類預算加總</small>':'')+(rate?'<p class="muted">總預算折合約 '+nt(major(budget,currency)*rate)+'</p>':'')+line(totals.spent>budget?'預算超支':'剩餘預算',Math.abs(budget-totals.spent)):'<p>尚未設定總預算</p>'}
     ${ratio==null?'':`<progress max="100" value="${Math.min(100,ratio)}"></progress> 已使用 ${ratio}%`}
-    ${line('現金支出',totals.cash)}${line('非現金支出',totals.nonCash)}${line('其中雜項支出',totals.misc)}
+    ${line('現金支出',totals.cash)}${line('非現金支出',totals.nonCash)}${line('信用卡淨支出（扣已入帳退稅）',totals.cardNet)}${line('旅遊淨支出（扣已入帳退稅）',totals.netSpent)}${line('其中雜項支出',totals.misc)}
     ${line('初始現金（'+(opening.source==='budget'?'零用金預算估算':currency)+'）',opening.amount,n=>n===null?'尚未設定':display(n))}
     ${line(opening.source==='budget'?'估計剩餘現金（'+currency+'）':'手上剩餘現金（'+currency+'）',totals.wallet,n=>n===null?'尚未設定':display(n))}
     ${opening.source==='budget'?`<p class="muted">尚未確認實際攜帶現金，暫用零用金預算計算；信用卡與行動支付不扣除現金。</p>${t.archived?'':button('確認初始現金 '+display(opening.amount),'confirm-opening:'+esc(t.id))}`:''}
@@ -1072,6 +1142,8 @@ function budgetView(){
     ${label('異動項目',select('kind',kinds))}${label('日期',input('date',dateNow(),'type="date" required'))}${label('金額（'+currency+'）',input('amount','',amountInput+' required'))}
     <button type="submit">儲存異動</button></form></details>`}
     <details class="card"><summary>現金異動與清點紀錄</summary>${state.records.some(r=>r.status==='已退稅'&&r.method==='現金'&&!r.receivedDate)?'<p>舊版現金退稅尚無入帳日，暫按消費日計入；可在退稅明細補登。</p>':''}${(t.movements??[]).slice().reverse().map(m=>`<p>${esc(m.date)} · ${esc(m.kind)}　${display(m.amount)}</p>`).join('')}${(t.checks??[]).slice().reverse().map(c=>`<p>${esc(c.date)} · 清點 ${display(c.amount)} · 補記 ${display(c.diff)}</p>`).join('')}</details>`;
+  const displaySelector=$('[name="budgetDisplay"]');
+  displaySelector.onchange=()=>{$('#category-budget-table').innerHTML=categoryBudgetTable(t,state.records,displaySelector.value);};
   if(t.archived)return;
   bindCategoryBudget(t);
   const f=$('#count-form'), flow=$('#flow-form');
