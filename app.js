@@ -721,7 +721,7 @@ function listView() {
       <div class="right"><div class="amount">${recordMoney(r,r.total)}</div><small>${r.rate?'折合 '+nt(major(r.total,recordCurrency(r))*r.rate.value):'台幣 —'}</small></div></div>
       <p class="muted">${travelerCount(state.trip)>1?(r.mode?esc(state.names[r.payer])+'付款 · '+r.mode:'個人支出'):''}${r.note?' · '+esc(r.note):''}</p>
       <details><summary>查看金額與收據</summary>${r.posted!=null?'<p>實際入帳 '+nt(r.posted)+' '+esc(r.postedDate)+'</p>':''}<p class="muted">未稅 ${recordMoney(r,r.net)} · 稅金 ${recordMoney(r,r.tax)} · ${esc(rateText(r.rate,recordCurrency(r)))}</p>${r.photo?`<img class="receipt" loading="lazy" alt="收據照片" src="${r.photo}">`:''}</details>
-      <div class="actions divider"> ${state.trip.archived?(refundRequested(r)||historicalRefund(r)?button('查閱退稅','refund:'+esc(r.id)):''):button('修改','edit:'+esc(r.id))+(refundRequested(r)||historicalRefund(r)?button('退稅','refund:'+esc(r.id)):'')+button('刪除','delete:'+esc(r.id),'danger')}</div>
+      <div class="actions divider"> ${state.trip.archived?(refundRequested(r)||historicalRefund(r)?button('查閱退稅','refund:'+esc(r.id)):''):button('修改','edit:'+esc(r.id))+(refundRequested(r)||historicalRefund(r)?button('編輯退稅','refund:'+esc(r.id)):'')+button('刪除','delete:'+esc(r.id),'danger')}</div>
     </article>`).join('')}</details>`;
   }).join(''):empty('帳本目前沒有支出。');
 }
@@ -755,7 +755,8 @@ const official=`<details class="card refund-guide"><summary>關西國際機場�
   <div class="actions"><a href="https://www.taxfree.jp/en/_assets/media/kix-t1-4f-map.png" target="_blank" rel="noopener noreferrer">T1 海關地圖</a><a href="https://www.taxfree.jp/en/_assets/media/kix-t1-3f-map.png" target="_blank" rel="noopener noreferrer">T1 領現金地圖</a><a href="https://www.taxfree.jp/en/_assets/media/kix-t2-map.png" target="_blank" rel="noopener noreferrer">T2 地圖</a><a href="https://www.customs.go.jp/kaigairyoko/taxrefund.htm" target="_blank" rel="noopener noreferrer">日本海關</a></div></details>
   <small>查核：2027-01-01 · 圖示及業者標誌來源：<a href="https://www.cashjapan.com/zh-tw/get-your-refund/" target="_blank" rel="noopener noreferrer">Cash Japan 官方</a> · <a href="https://www.taxfree.jp/en/customs/kix/" target="_blank" rel="noopener noreferrer">關西機場退稅指南</a>。示例為虛構資料，非實際收據。</small>
 </details>`;
-const basisSelect = v => `<select name="basis"><option value="tax" ${v==='tax'?'selected':''}>按稅金</option><option value="total" ${v==='total'?'selected':''}>按含稅支出</option></select>`;
+const basisSelect = v => `<select name="basis"><option value="tax" ${v==='tax'?'selected':''}>按單據消費稅計算</option><option value="total" ${v==='total'?'selected':''}>按單據含稅總額計算</option></select>`;
+const refundDisplayStatus = status => status===statuses[1] ? statuses[0] : status;
 const historicalRefund = r=>japanPurchase(r) && (r.actual!==null || r.status===statuses[1] || (r.taxRequested===undefined && refundRequested(r)));
 const refundAmount = (amount,rate)=>money(amount)+(rate?' · 約 '+nt(amount*rate.value):'');
 function recordedConversion(records,amountOf){
@@ -778,22 +779,20 @@ function refundView() {
     const jpy=money(amount), twd=convertTotal(amount);
     return `<div class="refund-metric${right?' right':''}"><small>${title}</small><strong style="--amount-width:${Math.max(1,jpy.length)*.72}">${jpy}</strong><small class="refund-twd" style="--amount-width:${Math.max(1,twd.length)*.72}">${twd}</small></div>`;
   };
-  const active=state.records.filter(r=>r.status===statuses[1] && r.fee!==null && threshold(r,state.records)>=5000);
   const receivedRecords=state.records.filter(r=>r.status===statuses[2]);
   const received=sum(receivedRecords.map(r=>r.actual??0));
-  const estimateOf=r=>Math.max(0,r.tax-feeAmount(r));
   app.innerHTML=`<h1>退稅</h1><section class="hero refund-summary" aria-label="全旅程退稅統計">
     ${refundMetric('可退稅消費總計',grossSpent)}
-    ${refundMetric('預計可退稅金額',grossRefund,true)}
-    <small class="refund-note">※ 預估退稅金額尚未扣除手續費，實際金額依退稅方式而異。</small>
-    </section><div class="hero"><div><small>預計淨退稅 · 已知費率</small><strong>${money(sum(active.map(estimateOf)))}</strong><small>${recordedConversion(active,estimateOf)}</small></div><div class="right"><small>實際已入帳</small><strong>${money(received)}</strong><small>${recordedConversion(receivedRecords,r=>r.actual??0)}</small></div></div>
+    ${refundMetric('單據消費稅合計',grossRefund,true)}
+    <small class="refund-note">單據消費稅不等於實退金額，以實際收到的退款為準。</small>
+    </section><div class="hero"><div><small>實際已入帳</small><strong>${money(received)}</strong><small>${recordedConversion(receivedRecords,r=>r.actual??0)}</small></div></div>
     ${official}
     ${listed.length?order(listed).map(r=>{
       const subtotal=threshold(r,state.records);
-      const fee=feeAmount(r);
       const qualified=subtotal!==null && subtotal>=5000;
-      return `<article class="card"><div class="row"><div><h3>${storeLabel(r)} ${esc(r.branch)}</h3><small>${r.date} · ${r.method||'退稅方式待選'}</small></div><span class="pill">${r.status}</span></div>
-        ${r.status===statuses[3]?'':`<p class="muted divider">${qualified?'達金額門檻參考':'資格待確認'} · 估計稅額 ${money(r.tax)} · 手續費 ${fee===null?'待確認':money(fee)} · 預估淨額 ${fee===null||!qualified?'待確認':refundAmount(Math.max(0,r.tax-fee),r.rate)}</p>`}
+      return `<article class="card"><div class="row"><div><h3>${storeLabel(r)} ${esc(r.branch)}</h3><small>${r.date} · ${r.method||'退稅方式待選'}</small></div><span class="pill">${refundDisplayStatus(r.status)}</span></div>
+        <div class="row divider"><div><small>原單據含稅總額</small><strong class="amount">${money(r.total)}</strong></div><div class="right"><small>單據消費稅</small><strong class="amount">${money(r.tax)}</strong></div></div>
+        ${r.status===statuses[3]?'':`<p class="muted">${qualified?'達金額門檻參考':'資格待確認'}</p>`}
         ${r.actual===null?'':`<p class="amount">已入帳 ${refundAmount(r.actual,r.rate)}</p>`}
         ${button(state.trip.archived?'查閱退稅':'編輯退稅','refund:'+esc(r.id))}</article>`;
     }).join(''):empty('記帳選擇零用金，符合退稅資格的商品勾選申請退稅，即可在此登記。')}`;
@@ -802,7 +801,6 @@ function refundForm(r) {
   const readonly=state.trip.archived;
   const subtotal=threshold(r,state.records);
   const eligible=subtotal!==null && subtotal>=5000;
-  const options=state.agencies.filter(a=>a.fee!==null && a.method && (a.name!=='PPIH（唐吉訶德）'||r.store==='唐吉訶德'));
   const cashOperators=['Global Blue','J-TaxRefund','JPrefund'];
   const otherOperators=['PIE VAT','Ocean Tax Refund','Arrivo','Smaregi','WAmazing Shop','JapanRefund','Global Tax Free-Planet','SAMURAI TAX','PPIH（唐吉訶德）'];
   const knownOperators=['Cash Japan',...cashOperators,...otherOperators];
@@ -810,60 +808,52 @@ function refundForm(r) {
   const agencyOption=(name,title=name)=>`<option value="${esc(name)}"${name===r.agency?' selected':''}>${esc(title)}</option>`;
   const agencySelect=`<select name="agency">${agencyOption('','未確認／稍後選擇')}<optgroup label="機場現金領取服務">${agencyOption('Cash Japan','Cash Japan（現金機台）')}</optgroup><optgroup label="Cash Japan 合作退稅業者">${cashOperators.map(n=>agencyOption(n)).join('')}</optgroup><optgroup label="其他退稅業者（不支援 Cash Japan 現金）">${otherOperators.map(n=>agencyOption(n)).join('')}</optgroup>${savedOperators.length?`<optgroup label="已儲存的其他機構">${savedOperators.map(n=>agencyOption(n)).join('')}</optgroup>`:''}${agencyOption('其他／未列出')}</select>`;
   app.innerHTML=`<div class="row"><div><h1>${readonly?'查閱退稅':'編輯退稅'}</h1><p>${storeLabel(r)} ${esc(r.branch)} · ${r.date}</p></div>${button('返回','show-refunds')}</div>
+    <section class="card grid"><div><small>原單據含稅總額</small><strong class="amount">${money(r.total)}</strong></div><div><small>未稅金額</small><strong class="amount">${money(r.net)}</strong></div><div><small>單據消費稅</small><strong class="amount">${money(r.tax)}</strong></div><div><small>付款方式</small><strong>${esc(r.payment)}</strong></div></section>
     <p class="muted">${r.food?'餐飲或在日消費，不適用。':subtotal===null?'此筆日期不在新制適用範圍。':`未稅合計參考 ${money(subtotal)} · ${eligible?'達金額門檻，資格以店家及海關確認為準':'門檻待確認'}`}</p>
     <form id="refund-form"><fieldset class="card grid" ${readonly?'disabled':''}>
-      ${label('退稅狀態',select('status',r.food?[statuses[3]]:statuses,r.status))}
-      ${label('退稅方式',select('method',['',...methods],r.method))}
+      ${label('退稅狀態',select('status',r.food?[statuses[3]]:[statuses[0],statuses[2],statuses[3]],refundDisplayStatus(r.status)))}
+      ${label('退稅方式',`<select name="method"><option value="" ${!r.method?'selected':''}>未確認（稍後補登）</option>${methods.map(m=>option(m,r.method)).join('')}</select>`)}
+      ${label('實際退稅金額（日圓）',input('actual',r.actual,number+' placeholder="依實際收到金額輸入"'),'full')}
+      <small class="full muted" id="refund-amount-hint"></small>
       ${label('退稅機構（選填）',agencySelect,'full')}
       <div id="received" class="grid full">
         ${label('退稅入帳日',input('receivedDate',r.receivedDate??dateNow(),'type="date"'))}
-        ${label('實際入帳（日圓）',input('actual',r.actual,number))}
         ${r.mode && travelerCount(state.trip)>1?label('誰收到退款',people('receiver',r.receiver)):''}
         ${travelerCount(state.trip)>1 && r.mode && r.mode!==modes[0]?check('include','納入原分攤',r.include):''}
       </div>
       <div class="full muted" id="refund-estimate" aria-live="polite"></div>
-      <details class="full refund-advanced"><summary>進階設定（選填手續費）</summary><div class="grid">
-        <div class="full muted" id="refund-calculated-rate" aria-live="polite"></div>
-        ${label('已知手續費率（%，選填）',input('fee',r.fee,percent+' placeholder="留空＝未確認"'))}
-        ${label('手續費基準',basisSelect(r.basis))}
+      <div class="full muted" id="refund-calculated-rate" aria-live="polite"></div>
+      <details class="full refund-advanced"${r.fee!==null?' open':''}><summary>進階設定（選填手續費）</summary><div class="grid">
+        ${label('業者實際手續費率（%，選填）',input('fee',r.fee,percent+' placeholder="不清楚就留空"'))}
+        ${label('費率計算基準',basisSelect(r.basis))}
+        <small class="full muted" id="refund-fee-basis"></small>
       </div></details>
-      ${eligible && !r.food && options.length>=2?'<div class="full" id="recommendation"></div>':''}
     </fieldset>${readonly?'':errorBox+'<button type="submit" class="primary wide">儲存退稅</button>'}</form>`;
   const f=$('#refund-form');
   const update=()=>{
-    const received=value(f,'status')===statuses[2];
+    const status=value(f,'status'), received=status===statuses[2], notApplicable=status===statuses[3];
     $('#received').hidden=!received;
+    $('#received').style.display=received?'':'none';
     field(f,'actual').required=received;
-    field(f,'actual').disabled=!received;
-    const fee=feeAmount(r,num(f,'fee'),value(f,'basis'));
+    field(f,'actual').disabled=notApplicable;
+    field(f,'actual').max=String(r.tax);
+    $('#refund-amount-hint').textContent=notApplicable?'此筆不適用退稅。':received?'請填寫實際收到的日圓金額、方式及入帳日。':'收到退稅後可直接輸入金額；尚未收到時保持空白。';
     const actual=num(f,'actual');
     const comparable=received&&Number.isFinite(actual)&&actual>=0&&actual<=r.tax&&r.tax>0;
-    const differenceRate=comparable?((r.tax-actual)/r.tax*100).toFixed(2)+'%':null;
-    $('#refund-estimate').textContent=r.food?'':comparable?`原預估稅額 ${money(r.tax)} · 退稅差額 ${money(r.tax-actual)}（${differenceRate}，不一定全為手續費）`:`估計稅額 ${money(r.tax)}${fee===null?'':` · 預估淨額 ${money(Math.max(0,r.tax-fee))}`}`;
-    $('#refund-calculated-rate').textContent=differenceRate?`自動推算差額率：${differenceRate}（以原預估稅額為基準；非已確認手續費率）`:'輸入實際入帳金額後，自動推算差額率。';
-    field(f,'fee').placeholder=differenceRate?`差額率 ${differenceRate}（參考）`:'留空＝未確認';
-    const recommendation=$('#recommendation');
-    if(recommendation) {
-      recommendation.hidden=received;
-      const compare=[...options].sort((a,b)=>feeAmount(r,a.fee,a.basis)-feeAmount(r,b.fee,b.basis));
-      const best=compare[0];
-      recommendation.textContent=`若本店接受這些方案，預估淨額最高：${best.name}／${best.method} ${money(Math.max(0,r.tax-feeAmount(r,best.fee,best.basis)))}。請依收據確認可用選項。`;
-    }
+    const difference=comparable?r.tax-actual:null;
+    const rateTax=comparable?(difference/r.tax*100).toFixed(2)+'%':null;
+    const rateTotal=comparable?(difference/r.total*100).toFixed(2)+'%':null;
+    $('#refund-estimate').textContent=comparable?`單據消費稅 ${money(r.tax)} − 實際退稅 ${money(actual)} ＝ 差額 ${money(difference)}`:'';
+    $('#refund-calculated-rate').textContent=comparable?`差額占消費稅 ${rateTax}；占原單據含稅金額 ${rateTotal}。此為差額比例，不一定全是手續費。`:'';
+    const basis=value(f,'basis'), fee=num(f,'fee');
+    const basisAmount=basis==='tax'?r.tax:r.total;
+    $('#refund-fee-basis').textContent=`計算方式：${basis==='tax'?'單據消費稅':'原單據含稅總額'} ${money(basisAmount)} × 手續費率${fee===null?'':` ${fee}% ＝ ${money(feeAmount(r,fee,basis))}`}。僅填寫業者已確認的費率。`;
   };
-  let lastMethod=value(f,'method'),lastAgency=value(f,'agency');
   const handleRefundInput=e=>{
-    if(e.target.name==='agency' && value(f,'agency')!==lastAgency){
-      lastAgency=value(f,'agency');
-      const agency=state.agencies.find(a=>a.name===value(f,'agency') && (a.name!=='PPIH（唐吉訶德）'||r.store==='唐吉訶德'));
-      if(agency?.method && !value(f,'method')){field(f,'method').value=agency.method;lastMethod=agency.method;}
-      if(agency?.method===value(f,'method') && agency.fee!==null && num(f,'fee')===null){
-        field(f,'fee').value=agency.fee;field(f,'basis').value=agency.basis??'tax';
-      }
-    } else if(e.target.name==='method' && value(f,'method')!==lastMethod) {
-      lastMethod=value(f,'method');
-      const match=state.agencies.find(a=>a.name===value(f,'agency') && a.method===value(f,'method') && (a.name!=='PPIH（唐吉訶德）'||r.store==='唐吉訶德'));
-      field(f,'fee').value=match?.fee??'';
-      field(f,'basis').value=match?.basis??'tax';
+    if(e.target.name==='actual' && value(f,'actual')!=='' && value(f,'status')===statuses[0]){
+      field(f,'status').value=statuses[2];
+    }else if(e.target.name==='status' && value(f,'status')!==statuses[2]){
+      field(f,'actual').value='';
     }
     update();
   };
@@ -875,7 +865,10 @@ function refundForm(r) {
     if(pending||readonly)return;
     pending=true;
     try {
-      const status=value(f,'status'), paid=status===statuses[2];
+      const statusChoice=value(f,'status'), paid=statusChoice===statuses[2];
+      // Preserve old pending records without a schema migration; display them as 待確認.
+      const status=statusChoice===statuses[0] && r.status===statuses[1]?r.status:statusChoice;
+      if(r.status===statuses[2] && !paid && !confirm('改為尚未入帳／不適用將清除原退稅入帳金額，確定變更？'))return;
       const updated={...r,status,method:value(f,'method'),agency:value(f,'agency'),fee:num(f,'fee'),basis:value(f,'basis'),
         receivedDate:paid?(value(f,'receivedDate')||dateNow()):null,actual:paid?num(f,'actual'):null,...(r.mode?{receiver:field(f,'receiver')?num(f,'receiver'):r.receiver,include:paid && (field(f,'include')?marked(f,'include'):r.include)}:{})};
       if(paid&&!methods.includes(updated.method)){setError(f,'請選擇實際退稅方式（現金或信用卡）。');return;}
