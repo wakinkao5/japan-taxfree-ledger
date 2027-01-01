@@ -86,6 +86,9 @@ const currencyAmount=(n,c,decimals=moneyUnits(c)===100?2:0)=>new Intl.NumberForm
 
 const amountInput = 'type="number" min="0" step="any" inputmode="decimal"';
 const major = (amount,currency) => amount==null?'':amount/moneyUnits(currency);
+// Display whole TWD/JPY budgets; keep full original base amounts when an unchanged field is saved.
+const budgetInputText = (amount,currency) => amount==null?'':String(Math.round(amount*moneyUnits(currency))/moneyUnits(currency));
+const budgetInputStep = currency => String(1/moneyUnits(currency));
 const formatMinor = (amount,currency) => currencyAmount(major(amount,currency),currency);
 const recordMoney = (record,amount) => formatMinor(amount,recordCurrency(record));
 const storeLabel = record => esc(record.store.trim() || '未填店家');
@@ -195,6 +198,8 @@ function tripEditor(id,openBudget=false) {
   showForeign();
   const totalCurrency=field(f,'totalBudgetCurrency'), totalField=field(f,'budget');
   let previousBudgetCurrency=base;
+  let originalTotalBudget=t?.budget??null, shownTotalBudget=totalField.value;
+  totalField.step=budgetInputStep(base);
   const budgetContext=()=>({baseCurrency:t?base:value(f,'baseCurrency'),fixedRate:num(f,'fixedRate')});
   const refreshBudgetCurrency=()=>{
     const ctx=budgetContext(), b=baseCurrency(ctx);
@@ -202,16 +207,22 @@ function tripEditor(id,openBudget=false) {
     if(!options.includes(totalCurrency.value)){
       totalCurrency.innerHTML=options.map(c=>option(c,b)).join('');
       previousBudgetCurrency=b;
+      totalField.step=budgetInputStep(b);
+      originalTotalBudget=budgetToBase(ctx,num(f,'budget'),b); shownTotalBudget=totalField.value;
     }else if(Array.from(totalCurrency.options).map(o=>o.value).join()!==options.join()){
       totalCurrency.innerHTML=options.map(c=>option(c,b)).join('');
       previousBudgetCurrency=b;
+      totalField.step=budgetInputStep(b);
+      originalTotalBudget=budgetToBase(ctx,num(f,'budget'),b); shownTotalBudget=totalField.value;
     }
   };
   if(!t)field(f,'baseCurrency').addEventListener('change',refreshBudgetCurrency);
   totalCurrency.onchange=()=>{
-    const ctx=budgetContext(), raw=num(f,'budget'), converted=budgetToBase(ctx,raw,previousBudgetCurrency);
+    const ctx=budgetContext(), raw=num(f,'budget'), converted=totalField.value===shownTotalBudget?originalTotalBudget:budgetToBase(ctx,raw,previousBudgetCurrency);
     if(raw!==null&&!yen(converted)){totalCurrency.value=previousBudgetCurrency;setError(f,'請先設定有效的旅程固定匯率。');return;}
-    totalField.value=raw===null?'':Number(budgetInCurrency(ctx,converted,totalCurrency.value).toFixed(6));
+    totalField.value=budgetInputText(budgetInCurrency(ctx,converted,totalCurrency.value),totalCurrency.value);
+    totalField.step=budgetInputStep(totalCurrency.value);
+    originalTotalBudget=converted; shownTotalBudget=totalField.value;
     previousBudgetCurrency=totalCurrency.value;
   };
   f.oninput=e=>{
@@ -234,7 +245,7 @@ function tripEditor(id,openBudget=false) {
       else if(!rateOK(rate)){setError(f,'請輸入有效的旅程固定匯率。');return;}
       else currencyRates[c]=rate;
     }
-    const trip={...t,currencyRates,baseCurrency:currency,memberIds:members.map(m=>m.id??crypto.randomUUID()),budget:budgetToBase({baseCurrency:currency,fixedRate:num(f,'fixedRate')},num(f,'budget'),value(f,'totalBudgetCurrency')),opening:minorAmount(f,'opening',currency),fixedRate:currency==='TWD'?null:num(f,'fixedRate'),currency:value(f,'currency'),foreignRate:num(f,'foreignRate'),id:t?.id??crypto.randomUUID(),title:value(f,'title'),start:value(f,'start'),end:value(f,'end'),
+    const trip={...t,currencyRates,baseCurrency:currency,memberIds:members.map(m=>m.id??crypto.randomUUID()),budget:(totalField.value===shownTotalBudget?originalTotalBudget:budgetToBase({baseCurrency:currency,fixedRate:num(f,'fixedRate')},num(f,'budget'),value(f,'totalBudgetCurrency'))),opening:minorAmount(f,'opening',currency),fixedRate:currency==='TWD'?null:num(f,'fixedRate'),currency:value(f,'currency'),foreignRate:num(f,'foreignRate'),id:t?.id??crypto.randomUUID(),title:value(f,'title'),start:value(f,'start'),end:value(f,'end'),
       split,archived:t?.archived??false,names:members.map((m,i)=>m.name.trim()||'旅伴 '+(i+1)),retired:members.map(m=>m.retired)};
     if(!validTrip(trip)){setError(f,'請檢查名稱、人數及選填資料。');return;}
     pending=true;
@@ -1068,10 +1079,10 @@ function categoryBudgetForm(trip){
 function bindCategoryBudget(trip){
   const form=$('#category-budget-form');
   const currency=()=>value(form,'budgetCurrency');
-  let original=null, shown='';
-  const formatInput=n=>n===null?'':String(Number(n.toFixed(6)));
+  let original=null, shown='', convertedDraft=null, draftText='';
+  const formatInput=n=>budgetInputText(n,currency());
   const preview=()=>{
-    const amount=num(form,'amount'),converted=budgetToBase(trip,amount,currency());
+    const amount=num(form,'amount'),converted=value(form,'amount')===draftText?convertedDraft:budgetToBase(trip,amount,currency());
     const other=currency()==='TWD'?baseCurrency(trip):'TWD';
     const valueOther=converted===null?null:budgetInCurrency(trip,converted,other);
     $('#budget-conversion').textContent=other===currency()||amount===null?'':Number.isFinite(valueOther)?'約 '+currencyAmount(valueOther,other):'請先設定旅程固定匯率。';
@@ -1080,17 +1091,21 @@ function bindCategoryBudget(trip){
     original=groupedBudgets(trip.categoryBudgets)[value(form,'category')]??null;
     shown=formatInput(budgetInCurrency(trip,original,currency()));
     field(form,'amount').value=shown;
+    convertedDraft=original; draftText=shown;
+    field(form,'amount').step=budgetInputStep(currency());
     preview();
   };
   let lastCurrency=currency();
   field(form,'category').onchange=()=>{lastCurrency=currency();load();};
   field(form,'budgetCurrency').onchange=()=>{
     const raw=value(form,'amount');
-    const amount=raw===shown?original:budgetToBase(trip,num(form,'amount'),lastCurrency);
+    const amount=raw===draftText?convertedDraft:budgetToBase(trip,num(form,'amount'),lastCurrency);
     if(amount!==null&&!yen(amount)){field(form,'budgetCurrency').value=lastCurrency;setError(form,'請先輸入有效金額。');return;}
     lastCurrency=currency();
     field(form,'amount').value=formatInput(budgetInCurrency(trip,amount,currency()));
+    field(form,'amount').step=budgetInputStep(currency());
     shown=formatInput(budgetInCurrency(trip,original,currency()));
+    draftText=field(form,'amount').value; convertedDraft=amount;
     preview();
   };
   field(form,'amount').oninput=preview;
@@ -1098,7 +1113,7 @@ function bindCategoryBudget(trip){
   form.onsubmit=async e=>{
     e.preventDefault();
     if(pending)return;
-    const category=value(form,'category'), amount=value(form,'amount')===shown?original:budgetToBase(trip,num(form,'amount'),currency());
+    const category=value(form,'category'), amount=value(form,'amount')===draftText?convertedDraft:budgetToBase(trip,num(form,'amount'),currency());
     if(!budgetCategories.includes(category) || (amount!==null && !yen(amount))){setError(form,'請輸入有效預算金額及幣別。');return;}
     pending=true;
     try{
