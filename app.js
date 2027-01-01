@@ -1065,8 +1065,8 @@ function categoryBudgetTable(trip,records,currency=baseCurrency(trip)){
     </div>`:''}
     </section>`;
 }
-function categoryBudgetForm(trip){
-  const options=budgetCurrencyOptions(trip), currency=options[0];
+function categoryBudgetForm(trip,currency=budgetCurrencyOptions(trip)[0]){
+  const options=budgetCurrencyOptions(trip);
   return `<details class="card"><summary>設定分類預算（選填）</summary><form id="category-budget-form" class="grid">
     ${label('科目','<select name="category">'+budgetCategories.map(c=>`<option value="${esc(c)}">${esc(budgetLabel(c))}</option>`).join('')+'</select>')}
     ${label('預算幣別',select('budgetCurrency',options,currency))}
@@ -1106,6 +1106,8 @@ function bindCategoryBudget(trip){
     field(form,'amount').step=budgetInputStep(currency());
     shown=formatInput(budgetInCurrency(trip,original,currency()));
     draftText=field(form,'amount').value; convertedDraft=amount;
+    budgetViewCurrencies.set(trip.id,currency());
+    $('#category-budget-table').innerHTML=categoryBudgetTable(trip,state.records,currency());
     preview();
   };
   field(form,'amount').oninput=preview;
@@ -1127,8 +1129,11 @@ function bindCategoryBudget(trip){
     finally{pending=false;}
   };
 }
+const budgetViewCurrencies=new Map();
 function budgetView(){
   const t=state.trip, totals=summary(t,state.records);
+  const options=budgetCurrencyOptions(t), selected=budgetViewCurrencies.get(t.id);
+  const budgetCurrency=options.includes(selected)?selected:options[0];
   const currency=baseCurrency(t), rate=fixedRate(t)?.value;
   const display=n=>formatMinor(n,currency);
   const line=(name,n,fmt=display)=>`<div class="budget-line"><span>${name}</span><strong>${fmt(n)}</strong></div>`;
@@ -1138,9 +1143,8 @@ function budgetView(){
   const ratio=budget>0?Math.round(totals.spent/budget*100):null;
   app.innerHTML=`<h1>旅程預算</h1><h2>${esc(t.title)}</h2>
     <p class="muted">${rateText(fixedRate(t),baseCurrency(t))}</p>
-    <div class="budget-display"><label>預算顯示幣別 ${select('budgetDisplay',budgetCurrencyOptions(t),budgetCurrencyOptions(t)[0])}</label></div>
-    <div id="category-budget-table">${categoryBudgetTable(t,state.records,budgetCurrencyOptions(t)[0])}</div>
-    ${t.archived?'':categoryBudgetForm(t)}
+    <div id="category-budget-table">${categoryBudgetTable(t,state.records,budgetCurrency)}</div>
+    ${t.archived?'':categoryBudgetForm(t,budgetCurrency)}
     <section class="card"><div class="row"><h2>累計消費</h2><strong class="amount">${display(totals.spent)}<small>${recordedConversion(state.records,r=>r.total)}</small></strong></div>
     ${budget!=null?line('旅程總預算',budget)+(totalBudget.source==='categories'?'<small class="muted">依已設定的分類預算加總</small>':'')+(rate?'<p class="muted">總預算折合約 '+nt(major(budget,currency)*rate)+'</p>':'')+line(totals.spent>budget?'預算超支':'剩餘預算',Math.abs(budget-totals.spent)):'<p>尚未設定總預算</p>'}
     ${ratio==null?'':`<progress max="100" value="${Math.min(100,ratio)}"></progress> 已使用 ${ratio}%`}
@@ -1157,8 +1161,6 @@ function budgetView(){
     ${label('異動項目',select('kind',kinds))}${label('日期',input('date',dateNow(),'type="date" required'))}${label('金額（'+currency+'）',input('amount','',amountInput+' required'))}
     <button type="submit">儲存異動</button></form></details>`}
     <details class="card"><summary>現金異動與清點紀錄</summary>${state.records.some(r=>r.status==='已退稅'&&r.method==='現金'&&!r.receivedDate)?'<p>舊版現金退稅尚無入帳日，暫按消費日計入；可在退稅明細補登。</p>':''}${(t.movements??[]).slice().reverse().map(m=>`<p>${esc(m.date)} · ${esc(m.kind)}　${display(m.amount)}</p>`).join('')}${(t.checks??[]).slice().reverse().map(c=>`<p>${esc(c.date)} · 清點 ${display(c.amount)} · 補記 ${display(c.diff)}</p>`).join('')}</details>`;
-  const displaySelector=$('[name="budgetDisplay"]');
-  displaySelector.onchange=()=>{$('#category-budget-table').innerHTML=categoryBudgetTable(t,state.records,displaySelector.value);};
   if(t.archived)return;
   bindCategoryBudget(t);
   const f=$('#count-form'), flow=$('#flow-form');
