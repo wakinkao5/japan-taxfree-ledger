@@ -54,6 +54,38 @@ export function expenseSubtotal(trip,records){
   }
   return {total,twd:complete?twd:null};
 }
+// Budget storage remains in trip base minor units; input/display may use TWD.
+export function budgetCurrencyOptions(trip){
+  const base=baseCurrency(trip);
+  return base!=='TWD' && rateOK(trip.fixedRate)?['TWD',base]:[base];
+}
+export function budgetInCurrency(trip,amount,currency){
+  if(amount==null)return null;
+  if(currency===baseCurrency(trip))return amount/moneyUnits(currency);
+  if(currency==='TWD' && rateOK(trip.fixedRate))return amount/moneyUnits(baseCurrency(trip))*trip.fixedRate;
+  return NaN;
+}
+export function budgetToBase(trip,amount,currency){
+  if(amount==null)return null;
+  if(!Number.isFinite(amount)||amount<0)return NaN;
+  const base=baseCurrency(trip);
+  if(currency===base){
+    const units=amount*moneyUnits(base);
+    return Math.abs(units-Math.round(units))<1e-5?Math.round(units):NaN;
+  }
+  return currency==='TWD' && rateOK(trip.fixedRate)?Math.round(amount/trip.fixedRate*moneyUnits(base)):NaN;
+}
+// Refunds are counted once, only when actually received. Preserve original receipt rates.
+export function refundSettlement(trip,records,date='9999-12-31'){
+  const received=records.filter(r=>r.status==='已退稅' && yen(r.actual) && (r.receivedDate||r.date)<=date);
+  const totals=items=>expenseSubtotal(trip,items.map(r=>({...r,total:r.actual})));
+  const cash=totals(received.filter(r=>r.method==='現金'));
+  const card=totals(received.filter(r=>r.method==='信用卡'));
+  const unknown=totals(received.filter(r=>!methods.includes(r.method)));
+  const all=totals(received);
+  const gross=expenseSubtotal(trip,records.filter(r=>r.date<=date));
+  return {gross,cash,card,unknown,all,net:{total:gross.total-all.total,twd:gross.twd===null||all.twd===null?null:gross.twd-all.twd}};
+}
 const oldCategories = ['藥妝','服飾'];
 export const categoryOf = r => r.food && r.taxRequested===undefined ? '餐飲' : oldCategories.includes(r.category) ? '購物' : r.category;
 export const refundRequested = r => japanPurchase(r) && (r.taxRequested ?? (!r.food && r.status!==statuses[3]));
