@@ -803,12 +803,18 @@ function refundForm(r) {
   const subtotal=threshold(r,state.records);
   const eligible=subtotal!==null && subtotal>=5000;
   const options=state.agencies.filter(a=>a.fee!==null && a.method && (a.name!=='PPIH（唐吉訶德）'||r.store==='唐吉訶德'));
+  const cashOperators=['Global Blue','J-TaxRefund','JPrefund'];
+  const otherOperators=['PIE VAT','Ocean Tax Refund','Arrivo','Smaregi','WAmazing Shop','JapanRefund','Global Tax Free-Planet','SAMURAI TAX','PPIH（唐吉訶德）'];
+  const knownOperators=['Cash Japan',...cashOperators,...otherOperators];
+  const savedOperators=[...new Set([...state.agencies.map(a=>a.name),r.agency].filter(n=>n&&!knownOperators.includes(n)&&n!=='其他／未列出'))];
+  const agencyOption=(name,title=name)=>`<option value="${esc(name)}"${name===r.agency?' selected':''}>${esc(title)}</option>`;
+  const agencySelect=`<select name="agency">${agencyOption('','未確認／稍後選擇')}<optgroup label="機場現金領取服務">${agencyOption('Cash Japan','Cash Japan（現金機台）')}</optgroup><optgroup label="Cash Japan 合作退稅業者">${cashOperators.map(n=>agencyOption(n)).join('')}</optgroup><optgroup label="其他退稅業者（不支援 Cash Japan 現金）">${otherOperators.map(n=>agencyOption(n)).join('')}</optgroup>${savedOperators.length?`<optgroup label="已儲存的其他機構">${savedOperators.map(n=>agencyOption(n)).join('')}</optgroup>`:''}${agencyOption('其他／未列出')}</select>`;
   app.innerHTML=`<div class="row"><div><h1>${readonly?'查閱退稅':'編輯退稅'}</h1><p>${storeLabel(r)} ${esc(r.branch)} · ${r.date}</p></div>${button('返回','show-refunds')}</div>
     <p class="muted">${r.food?'餐飲或在日消費，不適用。':subtotal===null?'此筆日期不在新制適用範圍。':`未稅合計參考 ${money(subtotal)} · ${eligible?'達金額門檻，資格以店家及海關確認為準':'門檻待確認'}`}</p>
     <form id="refund-form"><fieldset class="card grid" ${readonly?'disabled':''}>
       ${label('退稅狀態',select('status',r.food?[statuses[3]]:statuses,r.status))}
       ${label('退稅方式',select('method',['',...methods],r.method))}
-      ${label('退稅機構（選填）',input('agency',r.agency,'list="agency-options" maxlength="100" placeholder="可稍後選擇"')+`<datalist id="agency-options">${state.agencies.map(a=>option(a.name)).join('')}</datalist>`,'full')}
+      ${label('退稅機構（選填）',agencySelect,'full')}
       <div id="received" class="grid full">
         ${label('退稅入帳日',input('receivedDate',r.receivedDate??dateNow(),'type="date"'))}
         ${label('實際入帳（日圓）',input('actual',r.actual,number))}
@@ -817,7 +823,8 @@ function refundForm(r) {
       </div>
       <div class="full muted" id="refund-estimate" aria-live="polite"></div>
       <details class="full refund-advanced"><summary>進階設定（選填手續費）</summary><div class="grid">
-        ${label('手續費（%）',input('fee',r.fee,percent+' placeholder="留空＝待確認"'))}
+        <div class="full muted" id="refund-calculated-rate" aria-live="polite"></div>
+        ${label('已知手續費率（%，選填）',input('fee',r.fee,percent+' placeholder="留空＝未確認"'))}
         ${label('手續費基準',basisSelect(r.basis))}
       </div></details>
       ${eligible && !r.food && options.length>=2?'<div class="full" id="recommendation"></div>':''}
@@ -830,7 +837,11 @@ function refundForm(r) {
     field(f,'actual').disabled=!received;
     const fee=feeAmount(r,num(f,'fee'),value(f,'basis'));
     const actual=num(f,'actual');
-    $('#refund-estimate').textContent=r.food?'':received&&Number.isFinite(actual)?`原預估稅額 ${money(r.tax)} · 退稅差額 ${money(r.tax-actual)}（不一定全為手續費）`:`估計稅額 ${money(r.tax)}${fee===null?'':` · 預估淨額 ${money(Math.max(0,r.tax-fee))}`}`;
+    const comparable=received&&Number.isFinite(actual)&&actual>=0&&actual<=r.tax&&r.tax>0;
+    const differenceRate=comparable?((r.tax-actual)/r.tax*100).toFixed(2)+'%':null;
+    $('#refund-estimate').textContent=r.food?'':comparable?`原預估稅額 ${money(r.tax)} · 退稅差額 ${money(r.tax-actual)}（${differenceRate}，不一定全為手續費）`:`估計稅額 ${money(r.tax)}${fee===null?'':` · 預估淨額 ${money(Math.max(0,r.tax-fee))}`}`;
+    $('#refund-calculated-rate').textContent=differenceRate?`自動推算差額率：${differenceRate}（以原預估稅額為基準；非已確認手續費率）`:'輸入實際入帳金額後，自動推算差額率。';
+    field(f,'fee').placeholder=differenceRate?`差額率 ${differenceRate}（參考）`:'留空＝未確認';
     const recommendation=$('#recommendation');
     if(recommendation) {
       recommendation.hidden=received;
@@ -839,20 +850,25 @@ function refundForm(r) {
       recommendation.textContent=`若本店接受這些方案，預估淨額最高：${best.name}／${best.method} ${money(Math.max(0,r.tax-feeAmount(r,best.fee,best.basis)))}。請依收據確認可用選項。`;
     }
   };
-  f.addEventListener('input',e=>{
-    if(e.target.name==='agency'){
+  let lastMethod=value(f,'method'),lastAgency=value(f,'agency');
+  const handleRefundInput=e=>{
+    if(e.target.name==='agency' && value(f,'agency')!==lastAgency){
+      lastAgency=value(f,'agency');
       const agency=state.agencies.find(a=>a.name===value(f,'agency') && (a.name!=='PPIH（唐吉訶德）'||r.store==='唐吉訶德'));
-      if(agency?.method && !value(f,'method'))field(f,'method').value=agency.method;
+      if(agency?.method && !value(f,'method')){field(f,'method').value=agency.method;lastMethod=agency.method;}
       if(agency?.method===value(f,'method') && agency.fee!==null && num(f,'fee')===null){
         field(f,'fee').value=agency.fee;field(f,'basis').value=agency.basis??'tax';
       }
-    } else if(e.target.name==='method' && value(f,'method')!==r.method) {
+    } else if(e.target.name==='method' && value(f,'method')!==lastMethod) {
+      lastMethod=value(f,'method');
       const match=state.agencies.find(a=>a.name===value(f,'agency') && a.method===value(f,'method') && (a.name!=='PPIH（唐吉訶德）'||r.store==='唐吉訶德'));
       field(f,'fee').value=match?.fee??'';
       field(f,'basis').value=match?.basis??'tax';
     }
     update();
-  });
+  };
+  f.addEventListener('input',handleRefundInput);
+  f.addEventListener('change',handleRefundInput);
   update();
   f.onsubmit=async e=>{
     e.preventDefault();
